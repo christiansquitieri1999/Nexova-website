@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import threading
+from contextlib import asynccontextmanager
 from typing import Any
 
 import uvicorn
@@ -13,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
 from auth import create_access_token, get_current_user
 from auth_models import (
@@ -26,10 +28,23 @@ from auth_service import UserService
 from password_reset import PasswordResetService, send_password_reset_email
 from profile_models import ProfileCreate, ProfileUpdate
 from profile_service import ProfileService
+from database import init_db, seed_inventory
+from routers.inventory import router as inventory_router
 
 HOST = "0.0.0.0"
 PORT = 8002
 ALLOWED_ORIGIN = "http://localhost:3000"
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    del application
+    if init_db():
+        try:
+            seed_inventory()
+        except SQLAlchemyError:
+            pass
+    yield
 
 
 def safe_validation_errors(errors: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -69,7 +84,12 @@ class UserHandler:
     password_reset_email_sender = send_password_reset_email
 
 
-app = FastAPI(title="Nexova Authentication API", version="2.0.0")
+app = FastAPI(
+    title="Nexova Authentication API",
+    version="2.0.0",
+    lifespan=lifespan,
+)
+app.include_router(inventory_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[ALLOWED_ORIGIN],
@@ -505,6 +525,7 @@ async def unhandled_exception_handler(
 @app.api_route(
     "/{path:path}",
     methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    include_in_schema=False,
 )
 async def unknown_route(path: str) -> JSONResponse:
     del path
