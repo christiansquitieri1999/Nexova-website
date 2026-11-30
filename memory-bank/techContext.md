@@ -36,6 +36,7 @@
 | **Talent Pipeline API** | External HTTP API | Hosted at `https://playground.4geeks.com/tracker/api/v1` (configurable via `NEXT_PUBLIC_API_URL`). No local proxy or runtime service. Documented at `services/talent-pipeline-api/README.md`. |
 | **Incident Analysis API** | Local Python service | Standard-library HTTP service at `http://127.0.0.1:8000`, configurable in the backoffice via `NEXT_PUBLIC_INCIDENTS_API_URL`. `POST /api/incidents/analyze` accepts multipart CSV uploads and returns aggregate metrics only; no third-party package is required. |
 | **Reusable shared types** | Local package | Defined at `packages/shared/types/index.ts` under `@repo/shared-types`. Not consumed by current apps (no root workspace runner configured to link them). |
+| **Inventory database** | Supabase PostgreSQL | SQLModel and psycopg2 store Nexova assets and order history at `DATABASE_URL`; TinyDB remains the authentication store. |
 
 ---
 

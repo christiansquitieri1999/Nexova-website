@@ -176,3 +176,29 @@ uv run python -m unittest discover -s . -p "test_*.py"
 uv run pytest
 uv run pytest --cov=auth --cov=auth_models --cov=auth_service --cov=password_reset --cov=profile_models --cov=profile_service --cov-report=term-missing
 ```
+
+## Inventory API
+
+The inventory API shares the existing FastAPI application and TinyDB authentication service. Set
+`DATABASE_URL` in `services/api/.env` to a valid Supabase PostgreSQL connection string.
+Start the application from `services/api/`:
+
+```bash
+uv run uvicorn main:app --host 127.0.0.1 --port 8002 --reload
+```
+
+All inventory routes use the `/inventory` prefix. Assets and orders are stored in Supabase with
+SQLModel; user UUIDs come from TinyDB JWT authentication and are never replicated as a Supabase
+user table. `current_stock` is calculated from asset entries minus asset exits and is not stored.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/inventory/products` | List assets with computed stock |
+| `POST` | `/inventory/products` | Register an asset |
+| `GET` | `/inventory/products/{id}` | Read an asset with computed stock |
+| `POST` | `/inventory/orders/inbound` | Register a stock delivery |
+| `POST` | `/inventory/orders/outbound` | Register an allocation or consumption |
+| `GET` | `/inventory/orders` | List entries and exits with asset data |
+
+Outbound orders require `allocation` or `consumption` semantics and reject requests that would
+make available stock negative.
