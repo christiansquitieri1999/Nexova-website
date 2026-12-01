@@ -3,14 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getToken } from "@/lib/auth";
-
-/** Paths that are accessible without authentication. */
-const PUBLIC_PATHS = [
-  "/login",
-  "/register",
-  "/forgot-password",
-  "/reset-password",
-];
+import { isPublicBackofficePath } from "@/lib/auth-routes";
 
 /**
  * AuthGuard — a client component that:
@@ -27,7 +20,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const token = getToken();
-    const isPublic = PUBLIC_PATHS.includes(pathname);
+    const isPublic = isPublicBackofficePath(pathname);
 
     if (!token && !isPublic) {
       // Unauthenticated + protected path → redirect to /login

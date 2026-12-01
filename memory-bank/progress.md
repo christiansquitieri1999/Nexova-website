@@ -15,6 +15,7 @@ The repository is in a **consolidated state** after completing the monorepo-orga
 - ✅ Memory bank created (`memory-bank/`)
 - ✅ Privacy-safe incident analysis CLI, local API, and backoffice dashboard added
 - ✅ SQLModel inventory foundation added to the FastAPI service with dual TinyDB/Supabase persistence
+- ✅ Inventory backoffice stock page, authenticated inbound/outbound forms, and read-only order history added
 
 ---
 
