@@ -128,11 +128,12 @@ export function authHeaders(): Record<string, string> {
 export async function authFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
+  networkErrorMessage = "The authentication service is temporarily unavailable.",
 ): Promise<Response> {
   const response = await fetchSafely(
     input,
     init,
-    "The authentication service is temporarily unavailable.",
+    networkErrorMessage,
   );
 
   if (response.status === 401 && typeof window !== "undefined") {

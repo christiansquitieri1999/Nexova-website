@@ -50,6 +50,18 @@ export default function NavBar() {
               Incidents
             </Link>
             <Link
+              href="/inventory/products"
+              className="text-sm text-gray-600 hover:text-gray-900"
+            >
+              Inventory
+            </Link>
+            <Link
+              href="/inventory/orders"
+              className="text-sm text-gray-600 hover:text-gray-900"
+            >
+              Orders
+            </Link>
+            <Link
               href="/candidates"
               className="text-sm text-gray-600 hover:text-gray-900"
             >
@@ -121,6 +133,20 @@ export default function NavBar() {
               onClick={() => setMenuOpen(false)}
             >
               Incidents
+            </Link>
+            <Link
+              href="/inventory/products"
+              className="text-sm text-gray-600 hover:text-gray-900"
+              onClick={() => setMenuOpen(false)}
+            >
+              Inventory
+            </Link>
+            <Link
+              href="/inventory/orders"
+              className="text-sm text-gray-600 hover:text-gray-900"
+              onClick={() => setMenuOpen(false)}
+            >
+              Orders
             </Link>
             <Link
               href="/candidates"
