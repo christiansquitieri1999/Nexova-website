@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+.next
+**/.next
+.env
+.env.*
+**/.env
+**/.env.*
+*.log
+**/*.log
+.DS_Store
+**/.DS_Store
+*.tsbuildinfo

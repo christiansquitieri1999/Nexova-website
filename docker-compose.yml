@@ -1,0 +1,64 @@
+name: nexova
+
+services:
+  ui:
+    build:
+      context: ./uis
+      dockerfile: Dockerfile
+    ports:
+      - "${WEBSITE_PORT:-3000}:3000"
+      - "${BACKOFFICE_PORT:-3001}:3001"
+    environment:
+      NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-https://playground.4geeks.com/tracker/api/v1}"
+      NEXT_PUBLIC_AUTH_API_URL: "${NEXT_PUBLIC_AUTH_API_URL:-http://api:8002}"
+      NEXT_PUBLIC_INVENTORY_API_URL: "${NEXT_PUBLIC_INVENTORY_API_URL:-http://api:8002}"
+    volumes:
+      - ./uis/website:/app/website
+      - ./uis/backoffice:/app/backoffice
+      - website_node_modules:/app/website/node_modules
+      - backoffice_node_modules:/app/backoffice/node_modules
+      - website_next_cache:/app/website/.next
+      - backoffice_next_cache:/app/backoffice/.next
+    networks:
+      - nexova-network
+    depends_on:
+      api:
+        condition: service_healthy
+    init: true
+
+  api:
+    build:
+      context: ./services
+      dockerfile: Dockerfile
+    ports:
+      - "${API_PORT:-8002}:8002"
+    env_file:
+      - path: ./services/api/.env
+        required: false
+      - path: ./.env
+        required: false
+    volumes:
+      - ./services/api:/app/api
+    networks:
+      - nexova-network
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/docs', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    init: true
+
+networks:
+  nexova-network:
+    name: nexova-development
+
+volumes:
+  website_node_modules:
+  backoffice_node_modules:
+  website_next_cache:
+  backoffice_next_cache:
