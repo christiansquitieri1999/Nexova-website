@@ -6,7 +6,7 @@
 
 | Technology | Version | Usage |
 |---|---|---|
-| **Next.js** | 16.4.3 | React framework for both website and backoffice (App Router) |
+| **Next.js** | 16.4.6 | React framework for both website and backoffice (App Router) |
 | **React** | 19.3.0 | UI component library |
 | **TypeScript** | ^5 | Type-safe JavaScript with strict mode enabled |
 | **Tailwind CSS** | ^4 | Utility-first CSS framework via Turbopack integration |

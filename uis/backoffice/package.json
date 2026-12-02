@@ -24,11 +24,15 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.4.6",
     "jest": "^30.5.2",
     "tailwindcss": "^4",
     "ts-jest": "^29.4.15",
     "tsx": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "glob": "14.0.7",
+    "minimatch": "11.0.10"
   }
 }
