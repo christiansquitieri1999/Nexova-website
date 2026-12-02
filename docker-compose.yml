@@ -10,8 +10,8 @@ services:
       - "${BACKOFFICE_PORT:-3001}:3001"
     environment:
       NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-https://playground.4geeks.com/tracker/api/v1}"
-      NEXT_PUBLIC_AUTH_API_URL: "${NEXT_PUBLIC_AUTH_API_URL:-http://api:8002}"
-      NEXT_PUBLIC_INVENTORY_API_URL: "${NEXT_PUBLIC_INVENTORY_API_URL:-http://api:8002}"
+      NEXT_PUBLIC_AUTH_API_URL: "${NEXT_PUBLIC_AUTH_API_URL:-http://localhost:8002}"
+      NEXT_PUBLIC_INVENTORY_API_URL: "${NEXT_PUBLIC_INVENTORY_API_URL:-http://localhost:8002}"
     volumes:
       - ./uis/website:/app/website
       - ./uis/backoffice:/app/backoffice

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import threading
 import tempfile
 import time
@@ -17,7 +18,7 @@ from typing import Any
 from unittest.mock import patch
 
 from auth import create_access_token
-from user_api import UserHandler, run_server
+from user_api import CORS_ALLOWED_ORIGINS, UserHandler, run_server
 
 # ======================================================================
 # Constants
@@ -92,7 +93,15 @@ class UserApiTest(unittest.TestCase):
         cls.server = run_server(HOST, PORT)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
-        time.sleep(0.2)
+        for _ in range(50):
+            try:
+                connection = socket.create_connection((HOST, PORT), timeout=0.1)
+                connection.close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise RuntimeError("User API test server did not start")
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -415,6 +424,26 @@ class UserApiTest(unittest.TestCase):
             resp.getheader("Access-Control-Allow-Origin"),
             "http://localhost:3000",
         )
+
+    def test_cors_backoffice_origin_is_allowed(self) -> None:
+        conn = HTTPConnection(HOST, PORT, timeout=5)
+        conn.request(
+            "OPTIONS",
+            "/users",
+            headers={"Origin": "http://localhost:3001"},
+        )
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        self.assertEqual(resp.status, 204)
+        self.assertEqual(
+            resp.getheader("Access-Control-Allow-Origin"),
+            "http://localhost:3001",
+        )
+
+    def test_cors_local_origins_include_backoffice(self) -> None:
+        self.assertIn("http://localhost:3000", CORS_ALLOWED_ORIGINS)
+        self.assertIn("http://localhost:3001", CORS_ALLOWED_ORIGINS)
 
     # ==============================================================
     # 404
