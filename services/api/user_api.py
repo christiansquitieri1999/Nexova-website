@@ -33,7 +33,26 @@ from routers.inventory import router as inventory_router
 
 HOST = "0.0.0.0"
 PORT = 8002
-ALLOWED_ORIGIN = "http://localhost:3000"
+
+
+def _cors_origins() -> list[str]:
+    configured = os.environ.get("NEXOVA_CORS_ORIGINS")
+    if configured is None:
+        configured = os.environ.get(
+            "NEXOVA_CORS_ORIGIN",
+            "http://localhost:3000,http://localhost:3001",
+        )
+
+    origins = [
+        origin.strip().rstrip("/")
+        for origin in configured.split(",")
+        if origin.strip()
+    ]
+    return origins or ["http://localhost:3000", "http://localhost:3001"]
+
+
+CORS_ALLOWED_ORIGINS = _cors_origins()
+ALLOWED_ORIGIN = CORS_ALLOWED_ORIGINS[0]
 
 
 @asynccontextmanager
@@ -92,7 +111,7 @@ app = FastAPI(
 app.include_router(inventory_router)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[ALLOWED_ORIGIN],
+    allow_origins=CORS_ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
@@ -102,7 +121,13 @@ app.add_middleware(
 @app.middleware("http")
 async def add_cors_headers(request: Request, call_next: Any) -> Response:
     response = await call_next(request)
-    response.headers["Access-Control-Allow-Origin"] = ALLOWED_ORIGIN
+    request_origin = request.headers.get("Origin")
+    if request_origin is None:
+        response.headers["Access-Control-Allow-Origin"] = ALLOWED_ORIGIN
+    else:
+        normalized_origin = request_origin.rstrip("/")
+        if normalized_origin in CORS_ALLOWED_ORIGINS:
+            response.headers["Access-Control-Allow-Origin"] = normalized_origin
     response.headers["Access-Control-Allow-Methods"] = (
         "GET, POST, PUT, DELETE, OPTIONS"
     )
