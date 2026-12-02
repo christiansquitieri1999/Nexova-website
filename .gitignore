@@ -14,14 +14,17 @@ node_modules/
 # Environment files
 .env
 **/.env
+.env.*
+**/.env.*
+!**/.env.example
+!**/.env.sample
 
 # TinyDB data files (auto-generated per environment)
 services/api/db/*.json
-
-# Sensitive / local
-.env.local
-nexova_token.txt
 services/api/db/incidents_ticket_ids.txt
+
+# Local credentials and tokens
+nexova_token.txt
 
 # IDE/Editor
 .vscode/
