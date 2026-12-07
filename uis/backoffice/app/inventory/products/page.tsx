@@ -12,6 +12,8 @@ import { getProducts } from "@/lib/inventory";
 import { LoadingBox } from "@/components/ui/loading-box";
 import { ErrorAlert } from "@/components/ui/error-alert";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/ui/page-header";
+import { PageHero } from "@/components/ui/page-hero";
 
 // ---------------------------------------------------------------------------
 // Stock-level thresholds
@@ -201,59 +203,14 @@ export default function ProductsPage() {
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Header */}
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 lg:px-8">
-          <Link
-            href="/"
-            className="flex items-center gap-3"
-            aria-label="Nexova backoffice home"
-          >
-            <span className="grid size-9 place-items-center rounded-md bg-emerald-700 font-bold text-white">
-              N
-            </span>
-            <span className="font-semibold">
-              Nexova{" "}
-              <span className="text-xs font-medium uppercase text-emerald-700">
-                Backoffice
-              </span>
-            </span>
-          </Link>
-          <Link
-            href="/"
-            className="text-sm font-semibold text-emerald-800 hover:underline"
-          >
-            &larr; Dashboard
-          </Link>
-        </div>
-      </header>
+          <PageHeader primaryLabel="← Dashboard" primaryHref="/" />
 
-      {/* Hero */}
-      <section className="bg-slate-950 px-5 py-9 text-white sm:px-9">
-        <div className="mx-auto max-w-7xl">
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">
-            Operations &middot; Inventory management
-          </p>
-          <div className="mt-3 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-            <div>
-              <h1 className="text-3xl font-bold sm:text-5xl">
-                Products &amp; Stock
-              </h1>
-              <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
-                View all equipment, peripherals, office supplies, and training materials
-                with real-time stock levels. Register inbound deliveries or outbound
-                allocations directly from each product.
-              </p>
-            </div>
-            <Link
-              href="/inventory/orders"
-              className="inline-flex rounded-md bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800"
-            >
-              View order history
-            </Link>
-          </div>
-        </div>
-      </section>
+      <PageHero
+              context="Operations · Inventory management"
+              title="Products &amp; Stock"
+              description="View all equipment, peripherals, office supplies, and training materials with real-time stock levels. Register inbound deliveries or outbound allocations directly from each product."
+              cta={{ href: "/inventory/orders", label: "View order history" }}
+            />
 
       {/* Main content */}
       <div className="mx-auto max-w-7xl px-5 py-8 lg:px-8">
