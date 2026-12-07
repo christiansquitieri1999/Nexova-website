@@ -89,7 +89,7 @@ export default function CandidateTable({ candidates }: Props) {
   }, [candidates, currentStatus, currentStage, query]);
 
   return (
-    <section>
+      <section className="min-h-[400px]">
       <SearchContext />
       {/* Filters bar */}
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
@@ -167,11 +167,11 @@ export default function CandidateTable({ candidates }: Props) {
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-lg border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-600">
+              <div className="min-h-[300px] rounded-lg border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-600">
           No professionals match the current filters.
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
+              <div className="min-h-[300px] overflow-hidden rounded-lg border border-zinc-200 bg-white">
           <div className="hidden overflow-x-auto sm:block">
             <table className="w-full min-w-[640px] border-collapse text-left text-sm">
               <thead className="bg-zinc-50 text-xs font-semibold uppercase text-zinc-500">

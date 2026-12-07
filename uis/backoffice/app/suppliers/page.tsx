@@ -9,6 +9,12 @@ import {
   type SupplierCategory,
   type SupplierRecord,
 } from "@/types/suppliers";
+import { LoadingBox } from "@/components/ui/loading-box";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/ui/page-header";
+import { PageHero } from "@/components/ui/page-hero";
+import { FilterSelect } from "@/components/ui/filter-select";
 import {
   deleteSupplier,
   formatRate,
@@ -17,26 +23,19 @@ import {
   updateSupplierRate,
   updateSupplierStatus,
 } from "@/lib/suppliers";
+import { buildHumanErrorMap } from "@/lib/human-error";
 
-// ---------------------------------------------------------------------------
-// Human-readable error map
-// ---------------------------------------------------------------------------
-
-const HUMAN_ERRORS: Record<string, string> = {
-  "Could not load suppliers": "The supplier directory is temporarily unavailable.",
-  "Could not update rate": "We could not update the monthly rate. Please try again.",
-  "Could not update status": "We could not update the supplier status. Please try again.",
-  "Could not delete supplier": "We could not delete the supplier. Please try again.",
-  "Unexpected error": "Something unexpected happened. Please try again or contact support.",
-  "Monthly rate must be a positive": "The monthly rate must be a positive number.",
-};
-
-function toHumanError(raw: string): string {
-  for (const [key, human] of Object.entries(HUMAN_ERRORS)) {
-    if (raw.includes(key)) return human;
-  }
-  return "Something unexpected happened. Please try again or contact support.";
-}
+const toHumanError = buildHumanErrorMap(
+  {
+    "Could not load suppliers": "The supplier directory is temporarily unavailable.",
+    "Could not update rate": "We could not update the monthly rate. Please try again.",
+    "Could not update status": "We could not update the supplier status. Please try again.",
+    "Could not delete supplier": "We could not delete the supplier. Please try again.",
+    "Unexpected error": "Something unexpected happened. Please try again or contact support.",
+    "Monthly rate must be a positive": "The monthly rate must be a positive number.",
+  },
+  "Something unexpected happened. Please try again or contact support.",
+);
 
 // ---------------------------------------------------------------------------
 // State
@@ -203,68 +202,14 @@ export default function SuppliersPage() {
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Header */}
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 lg:px-8">
-          <Link href="/" className="flex items-center gap-3" aria-label="Nexova backoffice home">
-            <span className="grid size-9 place-items-center rounded-md bg-emerald-700 font-bold text-white">
-              N
-            </span>
-            <span className="font-semibold">
-              Nexova{" "}
-              <span className="text-xs font-medium uppercase text-emerald-700">
-                Backoffice
-              </span>
-            </span>
-          </Link>
-          <Link
-            href="/"
-            className="text-sm font-semibold text-emerald-800 hover:underline"
-          >
-            Talent Pipeline
-          </Link>
-        </div>
-      </header>
+          <PageHeader primaryHref="/" primaryLabel="Talent Pipeline" />
 
-      {/* Hero */}
-      <section className="bg-slate-950 px-5 py-9 text-white sm:px-9">
-        <div className="mx-auto max-w-7xl">
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">
-            Operations &middot; Supplier directory
-          </p>
-          <div className="mt-3 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-            <div>
-              <h1 className="text-3xl font-bold sm:text-5xl">
-                Supplier directory
-              </h1>
-              <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
-                Single source of truth for all contracted suppliers across Spain and the USA.
-                Manage rates, track renewals, and keep supplier relationships transparent.
-              </p>
-            </div>
-            <Link
-              href="/suppliers/new"
-              className="inline-flex shrink-0 items-center gap-2 rounded-md bg-emerald-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-emerald-700"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="size-4"
-                aria-hidden="true"
-              >
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-              Add supplier
-            </Link>
-          </div>
-        </div>
-      </section>
+          <PageHero
+            context="Operations · Supplier directory"
+            title="Supplier directory"
+            description="Single source of truth for all contracted suppliers across Spain and the USA. Manage rates, track renewals, and keep supplier relationships transparent."
+            cta={{ href: "/suppliers/new", label: "Add supplier" }}
+          />
 
       {/* Filters */}
       <div className="mx-auto max-w-7xl px-5 pt-6 lg:px-8">
@@ -305,43 +250,34 @@ export default function SuppliersPage() {
 
       {/* Error */}
       {state.error && (
-        <div
-          role="alert"
-                className="mx-auto mt-6 max-w-7xl rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-center"
-        >
-                <p className="text-sm font-semibold text-red-900">{state.error}</p>
-                <button
-                  type="button"
-                  onClick={loadSuppliers}
-                  className="mt-3 rounded-md bg-red-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-800"
-                >
-                  Retry
-                </button>
+              <div className="mx-auto mt-6 max-w-7xl">
+                <ErrorAlert
+                  message={state.error}
+                  onRetry={loadSuppliers}
+                  homeHref="/"
+                  homeLabel="Back to dashboard"
+                />
         </div>
       )}
 
       {/* Loading */}
       {state.loading && (
         <div className="mx-auto mt-8 max-w-7xl px-5">
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-8 text-center font-semibold text-emerald-900">
-            Loading suppliers&hellip;
-          </div>
+                <LoadingBox label="suppliers" />
         </div>
       )}
 
       {/* Empty state */}
       {!state.loading && filtered.length === 0 && !state.error && (
         <div className="mx-auto mt-8 max-w-7xl px-5">
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-            <p className="text-lg font-bold text-slate-800">
-              No suppliers found
-            </p>
-            <p className="mt-2 text-sm text-slate-500">
-              {state.suppliers.length === 0
-                ? "The directory is empty. Add your first supplier to get started."
-                : "Try adjusting the filters above."}
-            </p>
-          </div>
+                <EmptyState
+                  title="No suppliers found"
+                  description={
+                    state.suppliers.length === 0
+                      ? "The directory is empty. Add your first supplier to get started."
+                      : "Try adjusting the filters above."
+                  }
+                />
         </div>
       )}
 
@@ -389,39 +325,6 @@ export default function SuppliersPage() {
         </div>
       )}
     </main>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Sub-components
-// ---------------------------------------------------------------------------
-
-function FilterSelect({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="flex items-center gap-2 text-sm text-slate-600">
-      <span className="font-semibold">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600"
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 

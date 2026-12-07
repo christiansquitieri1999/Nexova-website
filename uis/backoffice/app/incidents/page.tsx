@@ -26,6 +26,13 @@ import {
   updateIncidentStatus,
   type FieldError,
 } from "@/lib/incident-manager";
+import { LoadingBox } from "@/components/ui/loading-box";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/ui/page-header";
+import { PageHero } from "@/components/ui/page-hero";
+import { FilterSelect } from "@/components/ui/filter-select";
+import { buildHumanErrorMap } from "@/lib/human-error";
 
 // =========================================================================
 // Reusable helpers
@@ -54,76 +61,15 @@ function badge(text: string, colorClass: string) {
   );
 }
 
-const HUMAN_ERRORS: Record<string, string> = {
-  "Could not load incidents": "The incident list is temporarily unavailable.",
-  "Could not load summary": "The incident summary is temporarily unavailable.",
-};
+const toHumanError = buildHumanErrorMap(
+  {
+    "Could not load incidents": "The incident list is temporarily unavailable.",
+    "Could not load summary": "The incident summary is temporarily unavailable.",
+  },
+  "Something unexpected happened. Please try again or contact support.",
+);
 
-function toHumanError(raw: string): string {
-  for (const [key, human] of Object.entries(HUMAN_ERRORS)) {
-    if (raw.includes(key)) return human;
-  }
-  return "Something unexpected happened. Please try again or contact support.";
-}
-
-function LoadingBox({ label }: { label: string }) {
-  return (
-    <div
-      role="status"
-      className="rounded-xl border border-emerald-200 bg-emerald-50 p-8 text-center font-semibold text-emerald-900"
-    >
-      {label}...
-    </div>
-  );
-}
-
-function ApiError({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry?: () => void;
-}) {
-  return (
-    <div
-      role="alert"
-      className="rounded-xl border border-red-200 bg-red-50 p-6 text-center"
-    >
-      <p className="text-sm font-semibold text-red-900">{message}</p>
-      {onRetry && (
-        <button
-          onClick={onRetry}
-          className="mt-3 rounded-md bg-red-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-800"
-        >
-          Retry
-        </button>
-      )}
-      <div className="mt-3">
-        <Link
-          href="/"
-          className="text-sm font-medium text-red-800 underline decoration-red-300 underline-offset-2 hover:decoration-red-500"
-        >
-          Back to home
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-function EmptyState({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
-  return (
-    <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-      <p className="text-lg font-bold text-slate-800">{title}</p>
-      <p className="mt-2 text-sm text-slate-500">{description}</p>
-    </div>
-  );
-}
+  // LoadingBox, ApiError and EmptyState now live in @/components/ui/
 
 // =========================================================================
 // Main page
@@ -136,51 +82,13 @@ export default function IncidentsPage() {
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Header */}
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 lg:px-8">
-          <Link
-            href="/"
-            className="flex items-center gap-3"
-            aria-label="Nexova backoffice home"
-          >
-            <span className="grid size-9 place-items-center rounded-md bg-emerald-700 font-bold text-white">
-              N
-            </span>
-            <span className="font-semibold">
-              Nexova{" "}
-              <span className="text-xs font-medium uppercase text-emerald-700">
-                Backoffice
-              </span>
-            </span>
-          </Link>
-          <Link
-            href="/"
-            className="text-sm font-semibold text-emerald-800 hover:underline"
-          >
-            &larr; Dashboard
-          </Link>
-        </div>
-      </header>
+          <PageHeader primaryHref="/" primaryLabel="← Dashboard" />
 
-      {/* Hero */}
-      <section className="bg-slate-950 px-5 py-9 text-white sm:px-9">
-        <div className="mx-auto max-w-7xl">
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">
-            Operations &middot; Incident manager
-          </p>
-          <div className="mt-3 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-            <div>
-              <h1 className="text-3xl font-bold sm:text-5xl">
-                Centralised incident manager
-              </h1>
-              <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
-                Register, track, and analyse incidents from any Nexova office.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
+          <PageHero
+            context="Operations · Incident manager"
+            title="Centralised incident manager"
+            description="Register, track, and analyse incidents from any Nexova office."
+          />
 
       {/* Tabs */}
       <div className="mx-auto max-w-7xl px-5 pt-6 lg:px-8">
@@ -623,7 +531,7 @@ function ListPanel() {
 
       {/* Error */}
       {!state.loading && state.error && (
-        <ApiError message={state.error} onRetry={loadIncidents} />
+        <ErrorAlert message={state.error} onRetry={loadIncidents} homeHref="/" homeLabel="Back to dashboard" />
       )}
 
       {/* Empty */}
@@ -822,7 +730,7 @@ function SummaryPanel() {
   }
 
   if (state.error) {
-    return <ApiError message={state.error} onRetry={loadSummary} />;
+    return <ErrorAlert message={state.error} onRetry={loadSummary} homeHref="/" homeLabel="Back to dashboard" />;
   }
 
   const s = state.summary;
@@ -1010,35 +918,6 @@ const SelectField = ({
     )}
   </label>
 );
-
-function FilterSelect({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="flex items-center gap-2 text-sm text-slate-600">
-      <span className="font-semibold">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600"
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // BarList component

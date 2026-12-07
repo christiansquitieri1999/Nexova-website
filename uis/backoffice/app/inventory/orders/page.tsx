@@ -1,9 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useReducer } from "react";
 import { getOrders } from "@/lib/inventory";
 import type { OrderRecord } from "@/types/inventory";
+import { LoadingBox } from "@/components/ui/loading-box";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/ui/page-header";
+import { PageHero } from "@/components/ui/page-hero";
 
 interface OrdersState {
   orders: OrderRecord[];
@@ -87,82 +91,33 @@ export default function OrdersHistoryPage() {
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 lg:px-8">
-          <Link
-            href="/"
-            className="flex items-center gap-3"
-            aria-label="Nexova backoffice home"
-          >
-            <span className="grid size-9 place-items-center rounded-md bg-emerald-700 font-bold text-white">
-              N
-            </span>
-            <span className="font-semibold">
-              Nexova{" "}
-              <span className="text-xs font-medium uppercase text-emerald-700">
-                Backoffice
-              </span>
-            </span>
-          </Link>
-          <Link
-            href="/inventory/products"
-            className="text-sm font-semibold text-emerald-800 hover:underline"
-          >
-            &larr; Products &amp; stock
-          </Link>
-        </div>
-      </header>
+          <PageHeader primaryHref="/inventory/products" primaryLabel="← Products &amp; stock" />
 
-      <section className="bg-slate-950 px-5 py-9 text-white sm:px-9">
-        <div className="mx-auto max-w-7xl">
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">
-            Operations &middot; Inventory management
-          </p>
-          <h1 className="mt-3 text-3xl font-bold sm:text-5xl">
-            Asset order history
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
-            Read-only history of inbound deliveries and outbound allocations or
-            consumption recorded for Nexova assets.
-          </p>
-        </div>
-      </section>
+          <PageHero
+            context="Operations · Inventory management"
+            title="Asset order history"
+            description="Read-only history of inbound deliveries and outbound allocations or consumption recorded for Nexova assets."
+          />
 
       <div className="mx-auto max-w-7xl px-5 py-8 lg:px-8">
         {state.error && (
-          <div
-            role="alert"
-            className="rounded-xl border border-red-200 bg-red-50 p-6 text-center"
-          >
-            <p className="text-sm font-semibold text-red-900">{state.error}</p>
-            <button
-              type="button"
-              onClick={() => void loadOrders()}
-              className="mt-3 rounded-md bg-red-700 px-4 py-2 text-sm font-bold text-white hover:bg-red-800"
-            >
-              Retry
-            </button>
-          </div>
+                  <ErrorAlert
+                    message={state.error}
+                    onRetry={() => void loadOrders()}
+                    homeHref="/"
+                    homeLabel="Back to dashboard"
+                  />
         )}
 
         {state.loading && !state.error && (
-          <div
-            role="status"
-            className="rounded-xl border border-emerald-200 bg-emerald-50 p-8 text-center font-semibold text-emerald-900"
-          >
-            Loading order history...
-          </div>
+                  <LoadingBox label="order history" />
         )}
 
         {!state.loading && !state.error && state.orders.length === 0 && (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-            <p className="text-lg font-bold text-slate-800">
-              No inventory orders found
-            </p>
-            <p className="mt-2 text-sm text-slate-500">
-              Inbound asset entries and outbound asset exits will appear here.
-            </p>
-          </div>
+                  <EmptyState
+                    title="No inventory orders found"
+                    description="Inbound asset entries and outbound asset exits will appear here."
+                  />
         )}
 
         {!state.loading && !state.error && state.orders.length > 0 && (

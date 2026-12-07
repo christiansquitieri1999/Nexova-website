@@ -17,6 +17,8 @@ import {
   getCandidateNotesFromApi,
   patchCandidate,
 } from "@/lib/record-actions";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import { buildHumanErrorMap } from "@/lib/human-error";
 
 type Props = {
   candidate: CandidateRecord;
@@ -38,18 +40,11 @@ const STAGE_OPTIONS: CandidateStage[] = [
   "offer_presented",
 ];
 
-const HUMAN_ERROR_MESSAGES: Record<string, string> = {
+const toHumanError = buildHumanErrorMap({
   "Could not update this professional profile": "Something went wrong while updating the profile. Please try again.",
   "Could not add note": "We could not save your note. Please try again.",
   "Could not delete note": "We could not delete the note. Please try again.",
-};
-
-function toHumanError(raw: string): string {
-  for (const [key, human] of Object.entries(HUMAN_ERROR_MESSAGES)) {
-    if (raw.includes(key)) return human;
-  }
-  return "Something unexpected happened. Please try again or contact support.";
-}
+}, "Something unexpected happened. Please try again or contact support.");
 
 function formatDate(value: unknown) {
   if (typeof value !== "string" || value.length === 0) return "Not provided";
@@ -184,11 +179,7 @@ export default function CandidateDetails({
           </Link>
         </div>
 
-        {error && (
-          <div role="alert" className="mt-5 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
-            {error}
-          </div>
-        )}
+        {error && <ErrorAlert message={error} />}
         {notice && (
           <div role="status" className="mt-5 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
             {notice}
@@ -253,29 +244,20 @@ export default function CandidateDetails({
         </div>
 
         {noteLoadFailed ? (
-                  <div role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 p-4 text-sm">
-                    <p className="font-semibold text-red-900">
-                      We could not load the notes for this professional.
-                    </p>
-                    <p className="mt-1 text-red-700">
-                      This may be a temporary connection issue. Try again or contact support if the problem persists.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setNoteLoadFailed(false);
-                        try {
-                          const freshNotes = await getCandidateNotesFromApi(String(candidate.id));
-                          setNotes(freshNotes);
-                        } catch {
-                          setNoteLoadFailed(true);
-                        }
-                      }}
-                      className="mt-3 rounded-md bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/40"
-                    >
-                      Retry loading notes
-                    </button>
-          </div>
+          <ErrorAlert
+            message="We could not load the notes for this professional."
+            onRetry={async () => {
+              setNoteLoadFailed(false);
+              try {
+                const freshNotes = await getCandidateNotesFromApi(String(candidate.id));
+                setNotes(freshNotes);
+              } catch {
+                setNoteLoadFailed(true);
+              }
+            }}
+            homeHref={`/candidates/${encodeURIComponent(String(candidate.id))}`}
+            homeLabel="Back to profile"
+          />
         ) : notes.length === 0 ? (
           <p className="mb-5 rounded-lg border border-zinc-200 bg-white p-5 text-sm text-zinc-600">No notes yet.</p>
         ) : (
