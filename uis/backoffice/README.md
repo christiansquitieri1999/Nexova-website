@@ -4,7 +4,7 @@ Internal Next.js application for the Talent Pipeline and Business Model candidat
 
 ## App map
 
-- `/` — Talent Pipeline and candidate search.
+- `/` and `/candidates` — Talent Pipeline and candidate search.
 - `/candidates/new` and `/candidates/[id]` — candidate creation and profile workflows.
 - `/login`, `/register`, `/forgot-password`, and `/reset-password` — account authentication and password recovery flows.
 - `/account/profile` and `/account/change-password` — authenticated profile and password management.
