@@ -14,6 +14,7 @@ import { ErrorAlert } from "@/components/ui/error-alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageHero } from "@/components/ui/page-hero";
+import { FilterSelect } from "@/components/ui/filter-select";
 import {
   deleteSupplier,
   formatRate,
@@ -22,26 +23,19 @@ import {
   updateSupplierRate,
   updateSupplierStatus,
 } from "@/lib/suppliers";
+import { buildHumanErrorMap } from "@/lib/human-error";
 
-// ---------------------------------------------------------------------------
-// Human-readable error map
-// ---------------------------------------------------------------------------
-
-const HUMAN_ERRORS: Record<string, string> = {
-  "Could not load suppliers": "The supplier directory is temporarily unavailable.",
-  "Could not update rate": "We could not update the monthly rate. Please try again.",
-  "Could not update status": "We could not update the supplier status. Please try again.",
-  "Could not delete supplier": "We could not delete the supplier. Please try again.",
-  "Unexpected error": "Something unexpected happened. Please try again or contact support.",
-  "Monthly rate must be a positive": "The monthly rate must be a positive number.",
-};
-
-function toHumanError(raw: string): string {
-  for (const [key, human] of Object.entries(HUMAN_ERRORS)) {
-    if (raw.includes(key)) return human;
-  }
-  return "Something unexpected happened. Please try again or contact support.";
-}
+const toHumanError = buildHumanErrorMap(
+  {
+    "Could not load suppliers": "The supplier directory is temporarily unavailable.",
+    "Could not update rate": "We could not update the monthly rate. Please try again.",
+    "Could not update status": "We could not update the supplier status. Please try again.",
+    "Could not delete supplier": "We could not delete the supplier. Please try again.",
+    "Unexpected error": "Something unexpected happened. Please try again or contact support.",
+    "Monthly rate must be a positive": "The monthly rate must be a positive number.",
+  },
+  "Something unexpected happened. Please try again or contact support.",
+);
 
 // ---------------------------------------------------------------------------
 // State
@@ -216,10 +210,6 @@ export default function SuppliersPage() {
             description="Single source of truth for all contracted suppliers across Spain and the USA. Manage rates, track renewals, and keep supplier relationships transparent."
             cta={{ href: "/suppliers/new", label: "Add supplier" }}
           />
-            </Link>
-          </div>
-        </div>
-      </section>
 
       {/* Filters */}
       <div className="mx-auto max-w-7xl px-5 pt-6 lg:px-8">
@@ -335,39 +325,6 @@ export default function SuppliersPage() {
         </div>
       )}
     </main>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Sub-components
-// ---------------------------------------------------------------------------
-
-function FilterSelect({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="flex items-center gap-2 text-sm text-slate-600">
-      <span className="font-semibold">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600"
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 

@@ -82,20 +82,14 @@ function stockIndicator(currentStock: number) {
 
 // LoadingBox, ApiErrorBox and EmptyState now live in @/components/ui/
 
-// ---------------------------------------------------------------------------
-// Human-readable error map
-// ---------------------------------------------------------------------------
+import { buildHumanErrorMap } from "@/lib/human-error";
 
-const HUMAN_ERRORS: Record<string, string> = {
-  "Could not load products": "The product list is temporarily unavailable.",
-};
-
-function toHumanError(raw: string): string {
-  for (const [key, human] of Object.entries(HUMAN_ERRORS)) {
-    if (raw.includes(key)) return human;
-  }
-  return "Something unexpected happened. Please try again or contact support.";
-}
+const toHumanError = buildHumanErrorMap(
+  {
+    "Could not load products": "The product list is temporarily unavailable.",
+  },
+  "Something unexpected happened. Please try again or contact support.",
+);
 
 // ---------------------------------------------------------------------------
 // State

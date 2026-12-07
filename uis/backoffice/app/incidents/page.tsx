@@ -31,6 +31,8 @@ import { ErrorAlert } from "@/components/ui/error-alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageHero } from "@/components/ui/page-hero";
+import { FilterSelect } from "@/components/ui/filter-select";
+import { buildHumanErrorMap } from "@/lib/human-error";
 
 // =========================================================================
 // Reusable helpers
@@ -59,17 +61,13 @@ function badge(text: string, colorClass: string) {
   );
 }
 
-const HUMAN_ERRORS: Record<string, string> = {
-  "Could not load incidents": "The incident list is temporarily unavailable.",
-  "Could not load summary": "The incident summary is temporarily unavailable.",
-};
-
-function toHumanError(raw: string): string {
-  for (const [key, human] of Object.entries(HUMAN_ERRORS)) {
-    if (raw.includes(key)) return human;
-  }
-  return "Something unexpected happened. Please try again or contact support.";
-}
+const toHumanError = buildHumanErrorMap(
+  {
+    "Could not load incidents": "The incident list is temporarily unavailable.",
+    "Could not load summary": "The incident summary is temporarily unavailable.",
+  },
+  "Something unexpected happened. Please try again or contact support.",
+);
 
   // LoadingBox, ApiError and EmptyState now live in @/components/ui/
 
@@ -920,35 +918,6 @@ const SelectField = ({
     )}
   </label>
 );
-
-function FilterSelect({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="flex items-center gap-2 text-sm text-slate-600">
-      <span className="font-semibold">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600"
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // BarList component
