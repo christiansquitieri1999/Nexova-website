@@ -35,3 +35,6 @@ nexova_token.txt
 # OS
 .DS_Store
 Thumbs.db
+
+# Chrome profile for Lighthouse backoffice auth.lh-bo-profile/
+.lh-bo-profile/

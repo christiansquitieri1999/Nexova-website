@@ -12,14 +12,15 @@ from auth import get_current_user
 from database import get_db
 from models import Asset, AssetEntry, AssetExit
 from schemas import (
+    API_ERROR_RESPONSES,
     AssetCreate,
     AssetEntryCreate,
     AssetEntryResponse,
     AssetExitCreate,
     AssetExitResponse,
     AssetResponse,
-    InboundOrderResponse,
-    OutboundOrderResponse,
+    InboundOrderHistoryResponse,
+    OutboundOrderHistoryResponse,
 )
 
 
@@ -80,7 +81,7 @@ def _asset_response(asset: Asset, session: Session) -> AssetResponse:
     )
 
 
-@router.get("/products", response_model=list[AssetResponse])
+@router.get("/products", response_model=list[AssetResponse], responses=API_ERROR_RESPONSES)
 def list_products(
     session: Session = Depends(get_db),
     user_uuid: str = Depends(_auth_user_uuid),
@@ -106,6 +107,7 @@ def list_products(
     "/products",
     response_model=AssetResponse,
     status_code=status.HTTP_201_CREATED,
+    responses=API_ERROR_RESPONSES,
 )
 def create_product(
     payload: AssetCreate,
@@ -127,7 +129,7 @@ def create_product(
     return _asset_response(asset, session)
 
 
-@router.get("/products/{asset_id}", response_model=AssetResponse)
+@router.get("/products/{asset_id}", response_model=AssetResponse, responses=API_ERROR_RESPONSES)
 def get_product(
     asset_id: int,
     session: Session = Depends(get_db),
@@ -144,6 +146,7 @@ def get_product(
     "/orders/inbound",
     response_model=AssetEntryResponse,
     status_code=status.HTTP_201_CREATED,
+    responses=API_ERROR_RESPONSES,
 )
 def create_inbound_order(
     payload: AssetEntryCreate,
@@ -171,6 +174,7 @@ def create_inbound_order(
     "/orders/outbound",
     response_model=AssetExitResponse,
     status_code=status.HTTP_201_CREATED,
+    responses=API_ERROR_RESPONSES,
 )
 def create_outbound_order(
     payload: AssetExitCreate,
@@ -208,7 +212,8 @@ def create_outbound_order(
 
 @router.get(
     "/orders",
-    response_model=list[InboundOrderResponse | OutboundOrderResponse],
+    response_model=list[InboundOrderHistoryResponse | OutboundOrderHistoryResponse],
+    responses=API_ERROR_RESPONSES,
 )
 def list_orders(
     session: Session = Depends(get_db),
@@ -225,52 +230,35 @@ def list_orders(
         .order_by(AssetExit.created_at.desc(), AssetExit.id.desc())
     ).all()
 
-    entry_map, exit_map = _stock_maps(session)
     orders: list[dict[str, Any]] = []
     for entry, asset in entry_rows:
-        asset_id = int(asset.id)
         orders.append(
             {
                 "order_type": "inbound",
                 "id": entry.id,
-                "asset_id": entry.asset_id,
                 "quantity": entry.quantity,
                 "supplier": entry.supplier,
-                "office": entry.office,
                 "created_at": entry.created_at,
                 "user_uuid": entry.user_uuid,
                 "asset": {
-                    "id": asset.id,
                     "name": asset.name,
                     "sku": asset.sku,
-                    "category": asset.category,
-                    "office": asset.office,
-                    "current_stock": entry_map.get(asset_id, 0)
-                    - exit_map.get(asset_id, 0),
                 },
             }
         )
     for asset_exit, asset in exit_rows:
-        asset_id = int(asset.id)
         orders.append(
             {
                 "order_type": "outbound",
                 "id": asset_exit.id,
-                "asset_id": asset_exit.asset_id,
                 "quantity": asset_exit.quantity,
                 "exit_type": asset_exit.exit_type,
                 "assigned_to": asset_exit.assigned_to,
-                "office": asset_exit.office,
                 "created_at": asset_exit.created_at,
                 "user_uuid": asset_exit.user_uuid,
                 "asset": {
-                    "id": asset.id,
                     "name": asset.name,
                     "sku": asset.sku,
-                    "category": asset.category,
-                    "office": asset.office,
-                    "current_stock": entry_map.get(asset_id, 0)
-                    - exit_map.get(asset_id, 0),
                 },
             }
         )

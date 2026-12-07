@@ -17,6 +17,20 @@ AssetCategory = Literal[
 Office = Literal["Valencia", "Miami"]
 
 
+class APIErrorResponse(BaseModel):
+    """Common documented error envelope used by API error handlers."""
+
+    error: str | None = None
+    detail: str | list[dict[str, object]] | dict[str, object] | None = None
+    details: list[dict[str, object]] | dict[str, object] | None = None
+
+
+API_ERROR_RESPONSES = {
+    code: {"model": APIErrorResponse, "description": "Standard API error"}
+    for code in (400, 401, 403, 404, 409, 422, 500)
+}
+
+
 class InventorySchema(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -71,6 +85,38 @@ class AssetEntryResponse(InventorySchema):
     created_at: datetime
     user_uuid: str
     asset: AssetResponse | None = None
+
+
+class AssetHistoryResponse(InventorySchema):
+    """Minimal asset label used when displaying an order-history row."""
+
+    name: str
+    sku: str
+
+
+class InboundOrderHistoryResponse(InventorySchema):
+    """Fields consumed by the backoffice movement-history list."""
+
+    order_type: Literal["inbound"]
+    id: int
+    quantity: int
+    supplier: str
+    created_at: datetime
+    user_uuid: str
+    asset: AssetHistoryResponse
+
+
+class OutboundOrderHistoryResponse(InventorySchema):
+    """Fields consumed by the backoffice movement-history list."""
+
+    order_type: Literal["outbound"]
+    id: int
+    quantity: int
+    exit_type: Literal["allocation", "consumption"]
+    assigned_to: str | None
+    created_at: datetime
+    user_uuid: str
+    asset: AssetHistoryResponse
 
 
 class AssetExitCreate(InventorySchema):

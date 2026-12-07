@@ -60,9 +60,10 @@ def test_registration_happy_path(client: TestClient) -> None:
     )
     assert response.status_code == 201
     body = response.json()
-    assert body["user"]["email"] == "alice@example.com"
+    assert "email" not in body["user"]
     assert body["profile"]["name"] == "Alice"
     assert "hashed_password" not in body["user"]
+    assert "password" not in body["user"]
 
 
 def test_registration_rejects_duplicate_email(client: TestClient) -> None:

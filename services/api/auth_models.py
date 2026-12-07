@@ -54,11 +54,9 @@ def _new_id() -> str:
 
 
 class UserCreate(BaseModel):
-    """Payload for POST /users.
+    """Internal user creation payload; public registration always creates users."""
 
-    The password is provided in plain text; the service layer hashes it
-    before storing.  The role defaults to ``user`` for new registrations.
-    """
+    model_config = {"extra": "forbid"}
 
     email: str = Field(
         ...,
@@ -109,6 +107,7 @@ class UserCreate(BaseModel):
 
 
 class UserUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
     """Payload for PATCH /users/{id}.
 
     All fields are optional; only provided fields are updated.

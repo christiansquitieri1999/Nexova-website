@@ -130,21 +130,29 @@ function isAssetRecord(value: unknown): value is AssetRecord {
   );
 }
 
+function isHistoryAsset(
+  value: unknown,
+): value is Pick<AssetRecord, "name" | "sku"> {
+  return (
+    isObject(value) &&
+    typeof value.name === "string" &&
+    typeof value.sku === "string"
+  );
+}
+
 function isInboundOrderBody(
   value: unknown,
 ): value is Omit<InboundOrderRecord, "order_type"> {
   if (!isObject(value)) return false;
   return (
     typeof value.id === "number" &&
-    typeof value.asset_id === "number" &&
     typeof value.quantity === "number" &&
     Number.isInteger(value.quantity) &&
     value.quantity > 0 &&
     typeof value.supplier === "string" &&
-    (value.office === "Valencia" || value.office === "Miami") &&
     typeof value.created_at === "string" &&
     typeof value.user_uuid === "string" &&
-    isAssetRecord(value.asset)
+    isHistoryAsset(value.asset)
   );
 }
 
@@ -154,7 +162,6 @@ function isOutboundOrderBody(
   if (!isObject(value)) return false;
   return (
     typeof value.id === "number" &&
-    typeof value.asset_id === "number" &&
     typeof value.quantity === "number" &&
     Number.isInteger(value.quantity) &&
     value.quantity > 0 &&
@@ -162,10 +169,9 @@ function isOutboundOrderBody(
     (value.exit_type === "allocation"
       ? typeof value.assigned_to === "string" && value.assigned_to.trim() !== ""
       : value.assigned_to === null) &&
-    (value.office === "Valencia" || value.office === "Miami") &&
     typeof value.created_at === "string" &&
     typeof value.user_uuid === "string" &&
-    isAssetRecord(value.asset)
+    isHistoryAsset(value.asset)
   );
 }
 
