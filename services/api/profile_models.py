@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class ProfileCreate(BaseModel):
+    model_config = {"extra": "forbid"}
     """Payload for creating a profile alongside a user.
 
     All fields are optional because the profile can be created with
@@ -43,6 +44,7 @@ class ProfileCreate(BaseModel):
 
 
 class ProfileUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
     """Payload for PATCH /profiles/{id}."""
 
     name: Optional[str] = Field(

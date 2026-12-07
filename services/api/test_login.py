@@ -61,6 +61,7 @@ def test_login_happy_path(client: TestClient) -> None:
     body = response.json()
     assert body["token_type"] == "bearer"
     assert body["user"]["id"] == user["id"]
+    assert "email" not in body["user"]
     assert body["access_token"]
 
 

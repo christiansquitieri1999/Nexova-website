@@ -10,6 +10,107 @@ from typing import Any
 
 import uvicorn
 from fastapi import FastAPI, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from auth_models import UserResponse
+from profile_models import ProfileResponse
+
+
+class StrictInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LoginInput(StrictInput):
+    email: str
+    password: str
+
+
+class RegisterInput(StrictInput):
+    email: str
+    password: str
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    phone: str | None = Field(default=None, max_length=30)
+    address: str | None = Field(default=None, max_length=500)
+
+
+class ForgotPasswordInput(StrictInput):
+    email: str | None = None
+
+
+class ResetPasswordInput(StrictInput):
+    token: str = Field(min_length=1)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class ChangePasswordInput(StrictInput):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class UserUpdateInput(StrictInput):
+    email: str | None = Field(default=None, min_length=1, max_length=254)
+    password: str | None = Field(default=None, min_length=6, max_length=128)
+    is_active: bool | None = None
+    role: str | None = None
+
+
+class ProfileUpdateInput(StrictInput):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    phone: str | None = Field(default=None, max_length=30)
+    address: str | None = Field(default=None, max_length=500)
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+class LoginUserResponse(BaseModel):
+    id: str
+    role: str
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str
+    user: LoginUserResponse
+
+
+class RegistrationUserResponse(BaseModel):
+    id: str
+    is_active: bool
+    role: str
+    created_at: str
+
+
+class RegistrationResponse(BaseModel):
+    user: RegistrationUserResponse
+    profile: ProfileResponse
+
+
+class UserWithProfileResponse(UserResponse):
+    profile: ProfileResponse | None = None
+
+
+class UserListProfileResponse(BaseModel):
+    """Small profile projection for user-list consumers."""
+
+    name: str | None = None
+    phone: str | None = None
+
+
+class UserListItemResponse(BaseModel):
+    """Minimal identity/contact data for authenticated user listings."""
+
+    id: str
+    email: str
+    is_active: bool
+    role: str
+    profile: UserListProfileResponse | None = None
+
+
+class DeleteResponse(BaseModel):
+    deleted: str
+
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.exceptions import RequestValidationError
@@ -30,6 +131,7 @@ from profile_models import ProfileCreate, ProfileUpdate
 from profile_service import ProfileService
 from database import init_db, seed_inventory
 from routers.inventory import router as inventory_router
+from schemas import APIErrorResponse, API_ERROR_RESPONSES
 
 HOST = "0.0.0.0"
 PORT = 8002
@@ -148,8 +250,9 @@ async def validation_exception_handler(
 ) -> JSONResponse:
     del request
     errors = exc.errors()
+    status = 400 if any(error.get("type") == "json_invalid" for error in errors) else 422
     return error_response(
-        400,
+        status,
         "Invalid JSON body",
         safe_validation_errors(errors),
     )
@@ -179,36 +282,29 @@ def _check_auth(request: Request) -> tuple[str | None, JSONResponse | None]:
     return str(user["id"]), None
 
 
-@app.post("/auth/login")
-async def auth_login(body: dict[str, Any] | None = None) -> JSONResponse:
-    if body is None:
-        return error_response(422, "Both email and password are required")
-    email = body.get("email")
-    password = body.get("password")
-    if not isinstance(email, str) or not isinstance(password, str):
-        return error_response(422, "Both email and password are required")
+@app.post(
+    "/auth/login",
+    response_model=LoginResponse,
+    responses=API_ERROR_RESPONSES,
+)
+async def auth_login(body: LoginInput) -> Any:
+    email = body.email
+    password = body.password
     if not email or not password:
         return error_response(422, "Both email and password are required")
 
     user = UserHandler.user_service.authenticate(email, password)
     if user is None:
         return error_response(401, "Invalid email or password")
-    return JSONResponse(
-        status_code=200,
-        content={
-            "access_token": create_access_token(user["id"]),
-            "token_type": "bearer",
-            "user": {
-                "id": user["id"],
-                "email": user["email"],
-                "role": user["role"],
-            },
-        },
-    )
+    return {
+        "access_token": create_access_token(user["id"]),
+        "token_type": "bearer",
+        "user": {"id": user["id"], "role": user["role"]},
+    }
 
 
-@app.get("/auth/me")
-async def auth_me(request: Request) -> JSONResponse:
+@app.get("/auth/me", response_model=UserWithProfileResponse, responses=API_ERROR_RESPONSES)
+async def auth_me(request: Request) -> Any:
     caller_id, auth_error = _check_auth(request)
     if auth_error is not None:
         return auth_error
@@ -220,16 +316,14 @@ async def auth_me(request: Request) -> JSONResponse:
     result = user.model_dump()
     profile = UserHandler.profile_service.get_profile_by_user_id(caller_id)
     result["profile"] = profile.model_dump() if profile else None
-    return JSONResponse(status_code=200, content=result)
+    return result
 
 
-@app.post("/auth/forgot-password")
-async def forgot_password(body: dict[str, Any] | None = None) -> JSONResponse:
-    payload_email: str | None = None
-    if isinstance(body, dict):
-        email = body.get("email")
-        if isinstance(email, str):
-            payload_email = email.strip().lower()
+@app.post("/auth/forgot-password", response_model=MessageResponse, responses=API_ERROR_RESPONSES)
+async def forgot_password(body: ForgotPasswordInput | None = None) -> Any:
+    payload_email: str | None = (
+        body.email.strip().lower() if body is not None and body.email else None
+    )
 
     payload: ForgotPasswordRequest | None = None
     if payload_email:
@@ -256,26 +350,12 @@ async def forgot_password(body: dict[str, Any] | None = None) -> JSONResponse:
         except (RuntimeError, OSError):
             pass
 
-    return JSONResponse(
-        status_code=200,
-        content={
-            "message": "If an account exists for this email, a reset link has been sent."
-        },
-    )
+    return {"message": "If an account exists for this email, a reset link has been sent."}
 
 
-@app.post("/auth/reset-password")
-async def reset_password(body: dict[str, Any] | None = None) -> JSONResponse:
-    if body is None:
-        return error_response(400, "Invalid JSON body")
-    try:
-        payload = ResetPasswordRequest.model_validate(body)
-    except ValidationError as exc:
-        return error_response(
-            400,
-            "Invalid reset request",
-            safe_validation_errors(exc.errors(include_url=False)),
-        )
+@app.post("/auth/reset-password", response_model=MessageResponse, responses=API_ERROR_RESPONSES)
+async def reset_password(body: ResetPasswordInput) -> Any:
+    payload = ResetPasswordRequest.model_validate(body.model_dump())
 
     def update_password(user_id: str) -> bool:
         updated = UserHandler.user_service.update_user(
@@ -293,32 +373,19 @@ async def reset_password(body: dict[str, Any] | None = None) -> JSONResponse:
             400,
             "Invalid, expired, or already used password reset token.",
         )
-    return JSONResponse(
-        status_code=200,
-        content={"message": "Password updated successfully."},
-    )
+    return {"message": "Password updated successfully."}
 
 
-@app.post("/auth/change-password")
+@app.post("/auth/change-password", response_model=MessageResponse, responses=API_ERROR_RESPONSES)
 async def change_password(
     request: Request,
-    body: dict[str, Any] | None = None,
-) -> JSONResponse:
+    body: ChangePasswordInput,
+) -> Any:
     caller_id, auth_error = _check_auth(request)
     if auth_error is not None:
         return auth_error
     assert caller_id is not None
-    if body is None:
-        return error_response(400, "Invalid JSON body")
-
-    try:
-        payload = ChangePasswordRequest.model_validate(body)
-    except ValidationError as exc:
-        return error_response(
-            400,
-            "Invalid password change request",
-            safe_validation_errors(exc.errors(include_url=False)),
-        )
+    payload = ChangePasswordRequest.model_validate(body.model_dump())
 
     user = UserHandler.user_service.get_user_by_id(caller_id)
     if user is None:
@@ -335,24 +402,15 @@ async def change_password(
     )
     if updated is None:
         return error_response(401, "Invalid authentication token")
-    return JSONResponse(
-        status_code=200,
-        content={"message": "Password changed successfully."},
-    )
+    return {"message": "Password changed successfully."}
 
 
-@app.post("/users")
-async def create_user(body: dict[str, Any] | None = None) -> JSONResponse:
-    if body is None:
-        return error_response(400, "Invalid JSON body")
-
-    profile_fields = {
-        key: body.pop(key)
-        for key in ("name", "phone", "address")
-        if key in body
-    }
+@app.post("/users", response_model=RegistrationResponse, status_code=201, responses=API_ERROR_RESPONSES)
+async def create_user(body: RegisterInput) -> Any:
+    values = body.model_dump(exclude={"name", "phone", "address"})
+    profile_fields = body.model_dump(include={"name", "phone", "address"})
     try:
-        payload = UserCreate.model_validate(body)
+        payload = UserCreate.model_validate(values)
     except ValidationError as exc:
         return error_response(
             422,
@@ -377,17 +435,11 @@ async def create_user(body: dict[str, Any] | None = None) -> JSONResponse:
         user_response.id,
         profile_payload,
     )
-    return JSONResponse(
-        status_code=201,
-        content={
-            "user": user_response.model_dump(),
-            "profile": profile_response.model_dump(),
-        },
-    )
+    return {"user": user_response.model_dump(), "profile": profile_response.model_dump()}
 
 
-@app.get("/users")
-async def list_users(request: Request) -> JSONResponse:
+@app.get("/users", response_model=list[UserListItemResponse], responses=API_ERROR_RESPONSES)
+async def list_users(request: Request) -> Any:
     caller_id, auth_error = _check_auth(request)
     if auth_error is not None:
         return auth_error
@@ -395,15 +447,28 @@ async def list_users(request: Request) -> JSONResponse:
 
     result = []
     for user in UserHandler.user_service.list_users():
-        entry = user.model_dump()
         profile = UserHandler.profile_service.get_profile_by_user_id(user.id)
-        entry["profile"] = profile.model_dump() if profile else None
-        result.append(entry)
-    return JSONResponse(status_code=200, content=result)
+        result.append(
+            {
+                "id": user.id,
+                "email": user.email,
+                "is_active": user.is_active,
+                "role": user.role,
+                "profile": (
+                    {
+                        "name": profile.name,
+                        "phone": profile.phone,
+                    }
+                    if profile
+                    else None
+                ),
+            }
+        )
+    return result
 
 
-@app.get("/users/{user_id}")
-async def get_user(user_id: str, request: Request) -> JSONResponse:
+@app.get("/users/{user_id}", response_model=UserWithProfileResponse, responses=API_ERROR_RESPONSES)
+async def get_user(user_id: str, request: Request) -> Any:
     _, auth_error = _check_auth(request)
     if auth_error is not None:
         return auth_error
@@ -413,15 +478,15 @@ async def get_user(user_id: str, request: Request) -> JSONResponse:
     result = user.model_dump()
     profile = UserHandler.profile_service.get_profile_by_user_id(user_id)
     result["profile"] = profile.model_dump() if profile else None
-    return JSONResponse(status_code=200, content=result)
+    return result
 
 
-@app.put("/users/{user_id}")
+@app.put("/users/{user_id}", response_model=UserWithProfileResponse, responses=API_ERROR_RESPONSES)
 async def update_user(
     user_id: str,
     request: Request,
-    body: dict[str, Any] | None = None,
-) -> JSONResponse:
+    body: UserUpdateInput,
+) -> Any:
     auth_id, auth_error = _check_auth(request)
     if auth_error is not None:
         return auth_error
@@ -441,13 +506,12 @@ async def update_user(
             403,
             "Forbidden. Only the user or an admin can update this account.",
         )
-    if body is None:
-        return error_response(400, "Invalid JSON body")
-    if not is_admin and "role" in body:
+    body_data = body.model_dump(exclude_unset=True)
+    if not is_admin and "role" in body_data:
         return error_response(403, "Forbidden. Only an admin can change the role.")
 
     try:
-        payload = UserUpdate.model_validate(body)
+        payload = UserUpdate.model_validate(body_data)
     except ValidationError as exc:
         return error_response(
             422,
@@ -464,10 +528,10 @@ async def update_user(
     result = updated.model_dump()
     profile = UserHandler.profile_service.get_profile_by_user_id(user_id)
     result["profile"] = profile.model_dump() if profile else None
-    return JSONResponse(status_code=200, content=result)
+    return result
 
 
-@app.delete("/users/{user_id}")
+@app.delete("/users/{user_id}", response_model=DeleteResponse, responses=API_ERROR_RESPONSES)
 async def delete_user(user_id: str, request: Request) -> JSONResponse:
     auth_id, auth_error = _check_auth(request)
     if auth_error is not None:
@@ -492,11 +556,11 @@ async def delete_user(user_id: str, request: Request) -> JSONResponse:
     deleted = UserHandler.user_service.delete_user(user_id)
     if not deleted:
         return error_response(404, f"User '{user_id}' not found")
-    return JSONResponse(status_code=200, content={"deleted": user_id})
+    return {"deleted": user_id}
 
 
-@app.get("/profiles/me")
-async def get_my_profile(request: Request) -> JSONResponse:
+@app.get("/profiles/me", response_model=ProfileResponse, responses=API_ERROR_RESPONSES)
+async def get_my_profile(request: Request) -> Any:
     caller_id, auth_error = _check_auth(request)
     if auth_error is not None:
         return auth_error
@@ -504,25 +568,22 @@ async def get_my_profile(request: Request) -> JSONResponse:
     profile = UserHandler.profile_service.get_profile_by_user_id(caller_id)
     if profile is None:
         return error_response(404, "Profile not found")
-    return JSONResponse(status_code=200, content=profile.model_dump())
+    return profile.model_dump()
 
 
-@app.put("/profiles/me")
+@app.put("/profiles/me", response_model=ProfileResponse, responses=API_ERROR_RESPONSES)
 async def update_my_profile(
     request: Request,
-    body: dict[str, Any] | None = None,
-) -> JSONResponse:
+    body: ProfileUpdateInput,
+) -> Any:
     caller_id, auth_error = _check_auth(request)
     if auth_error is not None:
         return auth_error
     assert caller_id is not None
     if UserHandler.profile_service.get_profile_by_user_id(caller_id) is None:
         return error_response(404, "Profile not found")
-    if body is None:
-        return error_response(400, "Invalid JSON body")
-
     try:
-        payload = ProfileUpdate.model_validate(body)
+        payload = ProfileUpdate.model_validate(body.model_dump(exclude_unset=True))
     except ValidationError as exc:
         return error_response(
             422,
@@ -532,7 +593,7 @@ async def update_my_profile(
     updated = UserHandler.profile_service.update_profile(caller_id, payload)
     if updated is None:
         return error_response(500, "Failed to update profile")
-    return JSONResponse(status_code=200, content=updated.model_dump())
+    return updated.model_dump()
 
 
 @app.exception_handler(Exception)

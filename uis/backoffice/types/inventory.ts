@@ -85,13 +85,11 @@ export interface AssetCreatePayload {
 export interface InboundOrderRecord {
   order_type: "inbound";
   id: number;
-  asset_id: number;
   quantity: number;
   supplier: string;
-  office: Office;
   created_at: string;
   user_uuid: string;
-  asset: AssetRecord;
+  asset: Pick<AssetRecord, "name" | "sku">;
 }
 
 /** Data required to register an inbound order. */
@@ -106,14 +104,12 @@ export interface InboundOrderCreatePayload {
 export interface OutboundOrderRecord {
   order_type: "outbound";
   id: number;
-  asset_id: number;
   quantity: number;
   exit_type: ExitType;
   assigned_to: string | null;
-  office: Office;
   created_at: string;
   user_uuid: string;
-  asset: AssetRecord;
+  asset: Pick<AssetRecord, "name" | "sku">;
 }
 
 /** Data required to register an outbound order. */

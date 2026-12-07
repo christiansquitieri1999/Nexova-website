@@ -1,4 +1,4 @@
-"""Focused FastAPI tests for the Nexova inventory routes."""
+﻿"""Focused FastAPI tests for the Nexova inventory routes."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from sqlmodel import SQLModel, Session, create_engine
 from auth_service import UserService
 from database import get_db
 from models import Asset, AssetExit
+from profile_service import ProfileService
 from user_api import UserHandler, app
 
 
@@ -24,7 +25,12 @@ def inventory_client() -> Iterator[tuple[TestClient, dict[str, str]]]:
     os.close(user_fd)
     user_service = UserService(user_path)
     old_user_service = UserHandler.user_service
+    old_profile_service = UserHandler.profile_service
+    profile_fd, profile_path = tempfile.mkstemp(suffix=".json")
+    os.close(profile_fd)
+    profile_service = ProfileService(profile_path)
     UserHandler.user_service = user_service
+    UserHandler.profile_service = profile_service
 
     engine = create_engine(
         "sqlite://",
@@ -55,7 +61,10 @@ def inventory_client() -> Iterator[tuple[TestClient, dict[str, str]]]:
 
     app.dependency_overrides.clear()
     UserHandler.user_service = old_user_service
+    UserHandler.profile_service = old_profile_service
+    profile_service.close()
     user_service.close()
+    os.unlink(profile_path)
     os.unlink(user_path)
 
 
@@ -106,6 +115,17 @@ def test_inventory_stock_is_computed_from_orders(
     products = client.get("/inventory/products", headers=headers)
     assert products.status_code == 200
     assert products.json()[0]["current_stock"] == 7
+
+    history = client.get("/inventory/orders", headers=headers)
+    assert history.status_code == 200
+    entries = history.json()
+    assert len(entries) == 2
+    assert {entry["order_type"] for entry in entries} == {"inbound", "outbound"}
+    for entry in entries:
+        assert set(entry["asset"]) == {"name", "sku"}
+        assert "asset_id" not in entry
+        assert "office" not in entry
+        assert "current_stock" not in entry["asset"]
 
 
 def test_outbound_order_rejects_insufficient_stock(
@@ -225,7 +245,7 @@ def test_exit_assignment_validation(
         headers=headers,
         json={"asset_id": asset_id, **payload},
     )
-    assert response.status_code == 400
+    assert response.status_code == 422
 
 
 def test_orm_rejects_invalid_category_and_exit_assignment() -> None:
@@ -302,7 +322,7 @@ def test_inbound_schema_rejects_invalid_types_and_blank_values(
         headers=headers,
         json={"asset_id": asset_id, **payload},
     )
-    assert response.status_code == 400
+    assert response.status_code == 422
 
 
 def test_asset_schema_rejects_extra_fields(
@@ -320,7 +340,7 @@ def test_asset_schema_rejects_extra_fields(
             "current_stock": 999,
         },
     )
-    assert response.status_code == 400
+    assert response.status_code == 422
 
 
 @pytest.mark.parametrize(

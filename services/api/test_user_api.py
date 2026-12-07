@@ -72,6 +72,16 @@ def _token_for(uid: str) -> str:
     return create_access_token(uid)
 
 
+def _create_admin() -> str:
+    """Create a privileged test user without exposing admin registration publicly."""
+    from auth_models import UserCreate
+
+    user = UserHandler.user_service.create_user(
+        UserCreate(email="admin@example.com", password="admin123", role="admin")
+    )
+    return user.id
+
+
 # ======================================================================
 # Test class
 # ======================================================================
@@ -161,7 +171,7 @@ class UserApiTest(unittest.TestCase):
         body = json.loads(data)
         self.assertIn("user", body)
         self.assertIn("profile", body)
-        self.assertEqual(body["user"]["email"], "alice@example.com")
+        self.assertNotIn("email", body["user"])
         self.assertEqual(body["user"]["role"], "user")
         self.assertIn("id", body["user"])
         self.assertNotIn("hashed_password", body["user"])
@@ -183,7 +193,7 @@ class UserApiTest(unittest.TestCase):
         self.assertEqual(body["profile"]["phone"], "+34 600 111 222")
         self.assertIsNone(body["profile"]["address"])
 
-    def test_post_201_admin_role(self) -> None:
+    def test_post_registration_cannot_choose_admin_role(self) -> None:
         status, data = _request(
             "POST",
             "/users",
@@ -193,9 +203,8 @@ class UserApiTest(unittest.TestCase):
                 "role": "admin",
             },
         )
-        self.assertEqual(status, 201)
-        body = json.loads(data)
-        self.assertEqual(body["user"]["role"], "admin")
+        self.assertEqual(status, 422)
+        self.assertIn("error", json.loads(data))
 
     def test_post_409_duplicate_email(self) -> None:
         _request("POST", "/users", _VALID_PAYLOAD)
@@ -245,6 +254,8 @@ class UserApiTest(unittest.TestCase):
         status, data = _request("GET", "/users", token=_token_for(uid))
         users = json.loads(data)
         self.assertIsNotNone(users[0].get("profile"))
+        self.assertEqual(set(users[0]), {"id", "email", "is_active", "role", "profile"})
+        self.assertEqual(set(users[0]["profile"]), {"name", "phone"})
 
     # ==============================================================
     # GET /users/{id}
@@ -300,12 +311,7 @@ class UserApiTest(unittest.TestCase):
     def test_put_200_admin_can_change_role(self) -> None:
         _, resp = _request("POST", "/users", _VALID_PAYLOAD)
         uid = json.loads(resp)["user"]["id"]
-        _, resp2 = _request(
-            "POST",
-            "/users",
-            {"email": "admin@example.com", "password": "admin123", "role": "admin"},
-        )
-        admin_id = json.loads(resp2)["user"]["id"]
+        admin_id = _create_admin()
 
         status, data = _request(
             "PUT", f"/users/{uid}", {"role": "manager"}, _token_for(admin_id)
@@ -366,12 +372,7 @@ class UserApiTest(unittest.TestCase):
     def test_delete_200_admin(self) -> None:
         _, resp = _request("POST", "/users", _VALID_PAYLOAD)
         uid = json.loads(resp)["user"]["id"]
-        _, resp2 = _request(
-            "POST",
-            "/users",
-            {"email": "admin@example.com", "password": "admin123", "role": "admin"},
-        )
-        admin_id = json.loads(resp2)["user"]["id"]
+        admin_id = _create_admin()
 
         status, data = _request("DELETE", f"/users/{uid}", token=_token_for(admin_id))
         self.assertEqual(status, 200)
@@ -546,7 +547,7 @@ class UserApiTest(unittest.TestCase):
         self.assertEqual(body["token_type"], "bearer")
         self.assertIn("user", body)
         self.assertEqual(body["user"]["id"], uid)
-        self.assertEqual(body["user"]["email"], "alice@example.com")
+        self.assertNotIn("email", body["user"])
         self.assertEqual(body["user"]["role"], "user")
 
     def test_auth_login_401_invalid_password(self) -> None:
