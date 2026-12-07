@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { getCandidates } from "@/lib/records";
 import type { CandidateRecord } from "@/types/records";
 import CandidateTable from "./candidate-table";
+import Loading from "./loading";
 
 export default async function Home() {
   let candidates: CandidateRecord[] = [];
@@ -91,7 +92,7 @@ export default async function Home() {
           </div>
         </div>
       ) : (
-        <Suspense>
+        <Suspense fallback={<Loading />}>
           <CandidateTable candidates={candidates} />
         </Suspense>
       )}
