@@ -1,5 +1,11 @@
 # Performance Improvements Report — Nexova Frontends
 
+> **Measurement correction:** The after-fix values, deltas and impact
+> attribution below do not reflect the verified authenticated navigation
+> re-run and should not be used for comparison. See
+> [after/README.md](./after/README.md) for the latest results. Interaction
+> INP and CLS were not re-measured in that run.
+
 > **Branch:** `optimize/frontend`
 > **Date:** 2026-12-07
 > **Scope:** Corporate site (`uis/website`) and Backoffice (`uis/backoffice`)

@@ -1,5 +1,10 @@
 # Performance Audit — Nexova Frontends
 
+> **Measurement correction:** The after-fix values and impact claims below
+> predate the verified authenticated navigation re-run and are not reliable.
+> See [after/README.md](./after/README.md) for the latest results. Interaction
+> INP and CLS were not re-measured in that run.
+
 > **Branch:** `optimize/frontend`
 > **Date:** 2026-12-07
 > **Scope:** Corporate site (`uis/website`) and Backoffice (`uis/backoffice`)
