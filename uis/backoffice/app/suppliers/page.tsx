@@ -9,6 +9,9 @@ import {
   type SupplierCategory,
   type SupplierRecord,
 } from "@/types/suppliers";
+import { LoadingBox } from "@/components/ui/loading-box";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   deleteSupplier,
   formatRate,
@@ -305,43 +308,34 @@ export default function SuppliersPage() {
 
       {/* Error */}
       {state.error && (
-        <div
-          role="alert"
-                className="mx-auto mt-6 max-w-7xl rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-center"
-        >
-                <p className="text-sm font-semibold text-red-900">{state.error}</p>
-                <button
-                  type="button"
-                  onClick={loadSuppliers}
-                  className="mt-3 rounded-md bg-red-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-800"
-                >
-                  Retry
-                </button>
+              <div className="mx-auto mt-6 max-w-7xl">
+                <ErrorAlert
+                  message={state.error}
+                  onRetry={loadSuppliers}
+                  homeHref="/"
+                  homeLabel="Back to dashboard"
+                />
         </div>
       )}
 
       {/* Loading */}
       {state.loading && (
         <div className="mx-auto mt-8 max-w-7xl px-5">
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-8 text-center font-semibold text-emerald-900">
-            Loading suppliers&hellip;
-          </div>
+                <LoadingBox label="suppliers" />
         </div>
       )}
 
       {/* Empty state */}
       {!state.loading && filtered.length === 0 && !state.error && (
         <div className="mx-auto mt-8 max-w-7xl px-5">
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-            <p className="text-lg font-bold text-slate-800">
-              No suppliers found
-            </p>
-            <p className="mt-2 text-sm text-slate-500">
-              {state.suppliers.length === 0
-                ? "The directory is empty. Add your first supplier to get started."
-                : "Try adjusting the filters above."}
-            </p>
-          </div>
+                <EmptyState
+                  title="No suppliers found"
+                  description={
+                    state.suppliers.length === 0
+                      ? "The directory is empty. Add your first supplier to get started."
+                      : "Try adjusting the filters above."
+                  }
+                />
         </div>
       )}
 

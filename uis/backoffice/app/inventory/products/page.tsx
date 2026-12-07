@@ -9,6 +9,9 @@ import {
   type AssetRecord,
 } from "@/types/inventory";
 import { getProducts } from "@/lib/inventory";
+import { LoadingBox } from "@/components/ui/loading-box";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import { EmptyState } from "@/components/ui/empty-state";
 
 // ---------------------------------------------------------------------------
 // Stock-level thresholds
@@ -75,58 +78,7 @@ function stockIndicator(currentStock: number) {
   );
 }
 
-function LoadingBox() {
-  return (
-    <div
-      role="status"
-      className="rounded-xl border border-emerald-200 bg-emerald-50 p-8 text-center font-semibold text-emerald-900"
-    >
-      Loading products...
-    </div>
-  );
-}
-
-function ApiErrorBox({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry: () => void;
-}) {
-  return (
-    <div
-      role="alert"
-      className="rounded-xl border border-red-200 bg-red-50 p-6 text-center"
-    >
-      <p className="text-sm font-semibold text-red-900">{message}</p>
-      <button
-        onClick={onRetry}
-        className="mt-3 rounded-md bg-red-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-800"
-      >
-        Retry
-      </button>
-      <div className="mt-3">
-        <Link
-          href="/"
-          className="text-sm font-medium text-red-800 underline decoration-red-300 underline-offset-2 hover:decoration-red-500"
-        >
-          Back to home
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-function EmptyState() {
-  return (
-    <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-      <p className="text-lg font-bold text-slate-800">No products found</p>
-      <p className="mt-2 text-sm text-slate-500">
-        There are no products registered in inventory yet.
-      </p>
-    </div>
-  );
-}
+// LoadingBox, ApiErrorBox and EmptyState now live in @/components/ui/
 
 // ---------------------------------------------------------------------------
 // Human-readable error map
@@ -307,7 +259,7 @@ export default function ProductsPage() {
       <div className="mx-auto max-w-7xl px-5 py-8 lg:px-8">
         {/* Error state */}
         {state.error && (
-          <ApiErrorBox message={state.error} onRetry={loadProducts} />
+          <ErrorAlert message={state.error} onRetry={loadProducts} homeHref="/" homeLabel="Back to home" />
         )}
 
         {/* Loading state */}
@@ -360,7 +312,7 @@ export default function ProductsPage() {
             </div>
 
             {/* Empty state */}
-            {filtered.length === 0 && <EmptyState />}
+            {filtered.length === 0 && <EmptyState title="No products found" description="There are no products registered in inventory yet." />}
 
             {/* Table */}
             {filtered.length > 0 && (

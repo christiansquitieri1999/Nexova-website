@@ -26,6 +26,9 @@ import {
   updateIncidentStatus,
   type FieldError,
 } from "@/lib/incident-manager";
+import { LoadingBox } from "@/components/ui/loading-box";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import { EmptyState } from "@/components/ui/empty-state";
 
 // =========================================================================
 // Reusable helpers
@@ -66,64 +69,7 @@ function toHumanError(raw: string): string {
   return "Something unexpected happened. Please try again or contact support.";
 }
 
-function LoadingBox({ label }: { label: string }) {
-  return (
-    <div
-      role="status"
-      className="rounded-xl border border-emerald-200 bg-emerald-50 p-8 text-center font-semibold text-emerald-900"
-    >
-      {label}...
-    </div>
-  );
-}
-
-function ApiError({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry?: () => void;
-}) {
-  return (
-    <div
-      role="alert"
-      className="rounded-xl border border-red-200 bg-red-50 p-6 text-center"
-    >
-      <p className="text-sm font-semibold text-red-900">{message}</p>
-      {onRetry && (
-        <button
-          onClick={onRetry}
-          className="mt-3 rounded-md bg-red-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-red-800"
-        >
-          Retry
-        </button>
-      )}
-      <div className="mt-3">
-        <Link
-          href="/"
-          className="text-sm font-medium text-red-800 underline decoration-red-300 underline-offset-2 hover:decoration-red-500"
-        >
-          Back to home
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-function EmptyState({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
-  return (
-    <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-      <p className="text-lg font-bold text-slate-800">{title}</p>
-      <p className="mt-2 text-sm text-slate-500">{description}</p>
-    </div>
-  );
-}
+  // LoadingBox, ApiError and EmptyState now live in @/components/ui/
 
 // =========================================================================
 // Main page
@@ -623,7 +569,7 @@ function ListPanel() {
 
       {/* Error */}
       {!state.loading && state.error && (
-        <ApiError message={state.error} onRetry={loadIncidents} />
+        <ErrorAlert message={state.error} onRetry={loadIncidents} homeHref="/" homeLabel="Back to dashboard" />
       )}
 
       {/* Empty */}
@@ -822,7 +768,7 @@ function SummaryPanel() {
   }
 
   if (state.error) {
-    return <ApiError message={state.error} onRetry={loadSummary} />;
+    return <ErrorAlert message={state.error} onRetry={loadSummary} homeHref="/" homeLabel="Back to dashboard" />;
   }
 
   const s = state.summary;

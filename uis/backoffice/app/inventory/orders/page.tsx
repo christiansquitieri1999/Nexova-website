@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useReducer } from "react";
 import { getOrders } from "@/lib/inventory";
 import type { OrderRecord } from "@/types/inventory";
+import { LoadingBox } from "@/components/ui/loading-box";
+import { ErrorAlert } from "@/components/ui/error-alert";
+import { EmptyState } from "@/components/ui/empty-state";
 
 interface OrdersState {
   orders: OrderRecord[];
@@ -130,39 +133,23 @@ export default function OrdersHistoryPage() {
 
       <div className="mx-auto max-w-7xl px-5 py-8 lg:px-8">
         {state.error && (
-          <div
-            role="alert"
-            className="rounded-xl border border-red-200 bg-red-50 p-6 text-center"
-          >
-            <p className="text-sm font-semibold text-red-900">{state.error}</p>
-            <button
-              type="button"
-              onClick={() => void loadOrders()}
-              className="mt-3 rounded-md bg-red-700 px-4 py-2 text-sm font-bold text-white hover:bg-red-800"
-            >
-              Retry
-            </button>
-          </div>
+                  <ErrorAlert
+                    message={state.error}
+                    onRetry={() => void loadOrders()}
+                    homeHref="/"
+                    homeLabel="Back to dashboard"
+                  />
         )}
 
         {state.loading && !state.error && (
-          <div
-            role="status"
-            className="rounded-xl border border-emerald-200 bg-emerald-50 p-8 text-center font-semibold text-emerald-900"
-          >
-            Loading order history...
-          </div>
+                  <LoadingBox label="order history" />
         )}
 
         {!state.loading && !state.error && state.orders.length === 0 && (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-            <p className="text-lg font-bold text-slate-800">
-              No inventory orders found
-            </p>
-            <p className="mt-2 text-sm text-slate-500">
-              Inbound asset entries and outbound asset exits will appear here.
-            </p>
-          </div>
+                  <EmptyState
+                    title="No inventory orders found"
+                    description="Inbound asset entries and outbound asset exits will appear here."
+                  />
         )}
 
         {!state.loading && !state.error && state.orders.length > 0 && (
