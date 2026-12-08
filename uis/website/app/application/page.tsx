@@ -1,5 +1,29 @@
 import Link from "next/link";
-import ApplicationForm from "./application-form";
+import dynamic from "next/dynamic";
+
+const ApplicationForm = dynamic(() => import("./application-form"), {
+  loading: () => (
+    <div className="mt-8 animate-pulse space-y-6 sm:space-y-8">
+      <div className="grid gap-5 rounded-xl border border-slate-200 p-4 sm:grid-cols-2 sm:p-6">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="space-y-2">
+            <div className="h-4 w-24 rounded bg-slate-200" />
+            <div className="h-12 rounded-lg bg-slate-100" />
+          </div>
+        ))}
+      </div>
+      <div className="rounded-xl border border-slate-200 p-4 sm:p-6">
+        <div className="h-4 w-32 rounded bg-slate-200" />
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="h-14 rounded-lg bg-slate-100" />
+          ))}
+        </div>
+      </div>
+      <div className="h-12 w-40 rounded-full bg-slate-200" />
+    </div>
+  ),
+});
 
 export default function ApplicationPage() {
 	return (

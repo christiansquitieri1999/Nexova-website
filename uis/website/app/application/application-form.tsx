@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 
 type ApplicationValues = {
@@ -61,7 +61,7 @@ export default function ApplicationForm() {
 	const [submitted, setSubmitted] = useState(false);
 	const [success, setSuccess] = useState(false);
 	const successRef = useRef<HTMLDivElement>(null);
-	const errors = validate(values);
+	const errors = useMemo(() => validate(values), [values]);
 	const commentsRemaining = 500 - values.comments.length;
 
 	useEffect(() => {

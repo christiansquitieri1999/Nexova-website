@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select
 
 from auth import get_current_user
+from cache import inventory_cache
 from database import get_db
 from models import Asset, AssetEntry, AssetExit
 from schemas import (
@@ -25,6 +26,27 @@ from schemas import (
 
 
 router = APIRouter(prefix="/inventory")
+
+
+# ------------------------------------------------------------------
+# Cache helpers
+# ------------------------------------------------------------------
+
+_CACHE_PREFIX = "inventory:"
+
+
+def _cache_key(path: str) -> str:
+    """Build a namespaced cache key for an inventory endpoint path."""
+    return f"{_CACHE_PREFIX}{path}"
+
+
+def _invalidate_products() -> None:
+    """Invalidate all cached product-related responses.
+
+    Called after any write operation that changes stock data:
+    product creation, inbound/outbound orders.
+    """
+    inventory_cache.invalidate_prefix(_CACHE_PREFIX)
 
 
 def _auth_user_uuid(request: Request) -> str:
@@ -87,9 +109,14 @@ def list_products(
     user_uuid: str = Depends(_auth_user_uuid),
 ) -> list[AssetResponse]:
     del user_uuid
+    key = _cache_key("products")
+    cached = inventory_cache.get(key)
+    if cached is not None:
+        return cached
+
     assets = session.exec(select(Asset).order_by(Asset.id)).all()
     entry_map, exit_map = _stock_maps(session)
-    return [
+    result = [
         AssetResponse(
             id=int(asset.id),
             name=asset.name,
@@ -101,6 +128,8 @@ def list_products(
         )
         for asset in assets
     ]
+    inventory_cache.set(key, result)
+    return result
 
 
 @router.post(
@@ -126,6 +155,8 @@ def create_product(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"An asset with SKU '{payload.sku}' already exists.",
         ) from error
+
+    _invalidate_products()
     return _asset_response(asset, session)
 
 
@@ -136,10 +167,28 @@ def get_product(
     user_uuid: str = Depends(_auth_user_uuid),
 ) -> AssetResponse:
     del user_uuid
+    key = _cache_key(f"products/{asset_id}")
+    cached = inventory_cache.get(key)
+    if cached is not None:
+        return cached
+
     asset = session.get(Asset, asset_id)
     if asset is None:
         raise HTTPException(status_code=404, detail="Asset not found")
-    return _asset_response(asset, session)
+
+    entry_map, exit_map = _stock_maps(session)
+    current_stock = entry_map.get(asset_id, 0) - exit_map.get(asset_id, 0)
+
+    result = AssetResponse(
+        id=asset_id,
+        name=asset.name,
+        sku=asset.sku,
+        category=asset.category,
+        office=asset.office,
+        current_stock=current_stock,
+    )
+    inventory_cache.set(key, result)
+    return result
 
 
 @router.post(
@@ -165,6 +214,8 @@ def create_inbound_order(
     session.add(entry)
     session.commit()
     session.refresh(entry)
+
+    _invalidate_products()
     return AssetEntryResponse.model_validate(
         entry.model_dump() | {"asset": _asset_response(asset, session).model_dump()}
     )
@@ -204,6 +255,8 @@ def create_outbound_order(
     session.add(asset_exit)
     session.commit()
     session.refresh(asset_exit)
+
+    _invalidate_products()
     return AssetExitResponse.model_validate(
         asset_exit.model_dump()
         | {"asset": _asset_response(asset, session).model_dump()}
@@ -220,6 +273,10 @@ def list_orders(
     user_uuid: str = Depends(_auth_user_uuid),
 ) -> list[dict[str, Any]]:
     del user_uuid
+    key = _cache_key("orders")
+    cached = inventory_cache.get(key)
+    if cached is not None:
+        return cached
 
     entry_rows = session.exec(
         select(AssetEntry, Asset).join(Asset, AssetEntry.asset_id == Asset.id)
@@ -263,8 +320,10 @@ def list_orders(
             }
         )
 
-    return sorted(
+    result = sorted(
         orders,
         key=lambda order: order["created_at"],
         reverse=True,
     )
+    inventory_cache.set(key, result)
+    return result
