@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { useState, useMemo, useCallback, type ChangeEvent } from "react";
-import SearchContext from "@/components/search-context";
+import dynamic from "next/dynamic";
 import {
   STATUS_LABELS,
   STAGE_LABELS,
@@ -11,6 +11,10 @@ import {
   type CandidateStatus,
   type CandidateStage,
 } from "@/types/records";
+
+const SearchContext = dynamic(() => import("@/components/search-context"), {
+  loading: () => null,
+});
 
 type Props = {
   candidates: CandidateRecord[];

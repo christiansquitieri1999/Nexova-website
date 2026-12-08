@@ -221,6 +221,22 @@ app.add_middleware(
 
 
 @app.middleware("http")
+async def timing_middleware(request: Request, call_next: Any) -> Response:
+    """Log request duration for profiling and cache-opportunity detection."""
+    import time
+    import logging
+
+    logger = logging.getLogger("api.timing")
+    start = time.perf_counter()
+    response = await call_next(request)
+    duration = (time.perf_counter() - start) * 1000  # ms
+    logger.info(
+        f"{request.method} {request.url.path} → {response.status_code} | {duration:.1f}ms"
+    )
+    return response
+
+
+@app.middleware("http")
 async def add_cors_headers(request: Request, call_next: Any) -> Response:
     response = await call_next(request)
     request_origin = request.headers.get("Origin")
