@@ -1,0 +1,773 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nexova.com/schemas/telemetry/event-envelope.json",
+  "title": "Nexova Telemetry Event Envelope",
+  "description": "Standard event envelope for all Nexova telemetry events. Every event emitted by any system component MUST conform to this envelope. The envelope is versioned via schemaVersion; breaking changes increment the major version number.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "timestamp",
+    "sessionId",
+    "userId",
+    "event_type",
+    "schemaVersion",
+    "requestId",
+    "properties"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "description": "Globally unique identifier for this event instance. Generated at emission time. Format: UUID v4.",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601 UTC timestamp of when the event occurred. Example: '2026-12-09T10:30:00.000Z'. Must end with 'Z' (UTC)."
+    },
+    "sessionId": {
+      "type": ["string", "null"],
+      "description": "Identifier for the user session in which this event was emitted. Null for server-triggered events (e.g. scheduled checks) or anonymous requests.",
+      "minLength": 1
+    },
+    "userId": {
+      "type": ["string", "null"],
+      "description": "Identifier of the authenticated user who triggered the event. Uses the internal user ID (hex 8-char). Null for anonymous events (e.g. failed login with unknown email) or system-originated events.",
+      "minLength": 1
+    },
+    "event_type": {
+      "type": "string",
+      "description": "Event type expressed in entity_action format (e.g. 'inbound_order_created'). Must match one of the registered event types in this schema catalogue.",
+      "pattern": "^[a-z][a-z0-9_]*_[a-z][a-z0-9_]*$"
+    },
+    "schemaVersion": {
+      "type": "string",
+      "description": "Semantic version of the event envelope schema. Events with unknown schemaVersion MUST be rejected or routed to a dead-letter queue.",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "requestId": {
+      "type": "string",
+      "description": "Correlation identifier that joins the frontend request, backend API call, and any downstream log entries for the same user action. Generated at the API gateway or frontend SDK and propagated via HTTP headers.",
+      "minLength": 1
+    },
+    "source": {
+      "type": "string",
+      "description": "Component that emitted the event. Used for routing and debugging.",
+      "enum": ["backend-api", "backoffice-ui", "public-website", "scheduler", "cli-seed", "supplier-api"],
+      "default": "backend-api"
+    },
+    "severity": {
+      "type": "string",
+      "description": "Indicates the criticality of the event. Used for alert routing and log filtering.",
+      "enum": ["debug", "info", "warning", "error", "critical"],
+      "default": "info"
+    },
+    "environment": {
+      "type": "string",
+      "description": "Deployment environment where the event was captured.",
+      "enum": ["development", "testing", "staging", "production"],
+      "default": "development"
+    },
+    "properties": {
+      "type": "object",
+      "description": "Event-specific payload. The required and optional fields within properties vary by event_type. Each event_type defines its own explicit property allowlist; fields outside that allowlist MUST NOT be included.",
+      "minProperties": 0
+    }
+  },
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "description": "Event: inbound_order_created — Category: Business/Inventory — PII: None",
+      "properties": {
+        "event_type": { "const": "inbound_order_created" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["office", "product_id", "product_category", "programme_id", "quantity", "currency", "supplier", "order_id"],
+          "properties": {
+            "office": {
+              "type": "string",
+              "enum": ["valencia", "miami"],
+              "description": "Office where the inventory event occurred."
+            },
+            "product_id": {
+              "type": "integer",
+              "description": "Nexova Asset/Product database primary key."
+            },
+            "product_category": {
+              "type": "string",
+              "enum": ["training_kit", "certification", "onboarding_equipment"],
+              "description": "Nexova product category, mapped from the internal category field."
+            },
+            "programme_id": {
+              "type": "string",
+              "description": "Programme identifier the material belongs to (e.g. 'b2b-sales', 'basic-leadership')."
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Number of units received in this inbound order."
+            },
+            "currency": {
+              "type": "string",
+              "enum": ["EUR", "USD"],
+              "description": "Office local currency. Never converted at telemetry layer. EUR for Valencia, USD for Miami."
+            },
+            "supplier": {
+              "type": "string",
+              "description": "Supplier name. Company name only — no personal contact details."
+            },
+            "order_id": {
+              "type": "integer",
+              "description": "The inbound order database primary key."
+            },
+            "unit_cost": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Cost per unit in local currency. Optional but recommended for cost tracking."
+            },
+            "total_cost": {
+              "type": "number",
+              "description": "Computed value: unit_cost * quantity. Provided for convenience to avoid client-side calculation."
+            },
+            "sku": {
+              "type": "string",
+              "description": "Product SKU for cross-reference with external systems."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: outbound_order_created — Category: Business/Inventory — PII: assigned_to MUST be a role/department code, never a personal name",
+      "properties": {
+        "event_type": { "const": "outbound_order_created" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["office", "product_id", "product_category", "programme_id", "quantity", "currency", "order_id", "exit_type"],
+          "properties": {
+            "office": {
+              "type": "string",
+              "enum": ["valencia", "miami"],
+              "description": "Office where the inventory event occurred."
+            },
+            "product_id": {
+              "type": "integer",
+              "description": "Nexova Asset/Product database primary key."
+            },
+            "product_category": {
+              "type": "string",
+              "enum": ["training_kit", "certification", "onboarding_equipment"],
+              "description": "Nexova product category, mapped from the internal category field."
+            },
+            "programme_id": {
+              "type": "string",
+              "description": "Programme identifier the material belongs to (e.g. 'b2b-sales', 'basic-leadership')."
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Number of units delivered in this outbound order."
+            },
+            "currency": {
+              "type": "string",
+              "enum": ["EUR", "USD"],
+              "description": "Office local currency. Never converted at telemetry layer."
+            },
+            "order_id": {
+              "type": "integer",
+              "description": "The outbound order database primary key."
+            },
+            "exit_type": {
+              "type": "string",
+              "enum": ["allocation", "consumption"],
+              "description": "Type of outbound: 'allocation' (assigned to a person/role) or 'consumption' (used/destroyed without assignment)."
+            },
+            "assigned_to": {
+              "type": "string",
+              "description": "WARNING: PII SENSITIVE. Must NEVER be a personal name. Use role descriptor (e.g. 'support_agent_12', 'consultant_batch_3', 'candidate_pool') or department code. Must be empty/null for consumption orders. Sanitisation: remove any personal name references before emission."
+            },
+            "stock_after": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Remaining stock for this product after this outbound order was processed."
+            },
+            "allocation_role": {
+              "type": "string",
+              "description": "If exit_type=allocation, the broad role category of the assignee: 'consultant', 'support_agent', 'candidate', 'internal_staff'. Helps aggregation without PII."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: stock_threshold_triggered — Category: Business/Inventory — PII: None",
+      "properties": {
+        "event_type": { "const": "stock_threshold_triggered" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["office", "product_id", "product_category", "programme_id", "quantity", "currency", "threshold"],
+          "properties": {
+            "office": {
+              "type": "string",
+              "enum": ["valencia", "miami"],
+              "description": "Office where the stock threshold was breached."
+            },
+            "product_id": {
+              "type": "integer",
+              "description": "Nexova Asset/Product database primary key."
+            },
+            "product_category": {
+              "type": "string",
+              "enum": ["training_kit", "certification", "onboarding_equipment"],
+              "description": "Nexova product category."
+            },
+            "programme_id": {
+              "type": "string",
+              "description": "Programme identifier the material belongs to."
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Current stock level — this is BELOW the configured minimum threshold."
+            },
+            "currency": {
+              "type": "string",
+              "enum": ["EUR", "USD"],
+              "description": "Office local currency."
+            },
+            "threshold": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Configured minimum stock threshold for this product. When stock falls below this value, the event fires."
+            },
+            "deficit": {
+              "type": "integer",
+              "description": "Computed value: threshold - quantity. Represents how many units below the minimum the stock has fallen."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: direct_stock_edit_rejected — Category: Business/Inventory — PII: ip_address is collected but MUST be anonymised after 90 days",
+      "properties": {
+        "event_type": { "const": "direct_stock_edit_rejected" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["office", "product_id", "product_category", "programme_id", "quantity", "currency", "endpoint", "http_method"],
+          "properties": {
+            "office": {
+              "type": "string",
+              "enum": ["valencia", "miami", "unknown"],
+              "description": "Office derived from the request context. May be 'unknown' if not discernible from the request."
+            },
+            "product_id": {
+              "type": ["integer", "null"],
+              "description": "Product ID targeted by the rejected request. Null if the request did not reference a specific product."
+            },
+            "product_category": {
+              "type": "string",
+              "description": "Product category targeted. May be 'unknown'."
+            },
+            "programme_id": {
+              "type": "string",
+              "description": "Programme identifier targeted. May be 'unknown'."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Quantity the user attempted to modify directly."
+            },
+            "currency": {
+              "type": "string",
+              "enum": ["EUR", "USD", "unknown"],
+              "description": "Office local currency. May be 'unknown'."
+            },
+            "endpoint": {
+              "type": "string",
+              "description": "The API endpoint path that was illegally invoked (e.g. '/inventory/stock/update')."
+            },
+            "http_method": {
+              "type": "string",
+              "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+              "description": "HTTP method used in the rejected attempt."
+            },
+            "ip_address": {
+              "type": "string",
+              "description": "WARNING: PII SENSITIVE. Source IP address of the request. MUST be anonymised (last octet zeroed for IPv4, /64 truncated for IPv6) after 90 days in cold storage. Never stored in hot storage without masking."
+            },
+            "user_agent": {
+              "type": "string",
+              "description": "Browser/client identifier string. Not PII but may contain system info. Length limited to 256 characters."
+            },
+            "attempt_detail": {
+              "type": "string",
+              "description": "Human-readable description of what was attempted. Must not contain credentials, tokens, or PII. Example: 'User attempted PUT /inventory/stock with body {stock: 100}'."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: kit_cost_variance_detected — Category: Business/Inventory — PII: None",
+      "properties": {
+        "event_type": { "const": "kit_cost_variance_detected" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["office", "product_id", "product_category", "programme_id", "quantity", "currency", "supplier", "new_unit_cost", "historical_avg_cost", "variance_pct", "order_id"],
+          "properties": {
+            "office": {
+              "type": "string",
+              "enum": ["valencia", "miami"],
+              "description": "Office where the cost variance was detected."
+            },
+            "product_id": {
+              "type": "integer",
+              "description": "Nexova Asset/Product database primary key."
+            },
+            "product_category": {
+              "type": "string",
+              "enum": ["training_kit", "certification", "onboarding_equipment"],
+              "description": "Nexova product category."
+            },
+            "programme_id": {
+              "type": "string",
+              "description": "Programme identifier."
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Quantity in this inbound order."
+            },
+            "currency": {
+              "type": "string",
+              "enum": ["EUR", "USD"],
+              "description": "Office local currency."
+            },
+            "supplier": {
+              "type": "string",
+              "description": "Supplier name where the price variance originates."
+            },
+            "new_unit_cost": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Unit cost declared in this inbound order."
+            },
+            "historical_avg_cost": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "description": "Historical average unit cost for this product/supplier combination."
+            },
+            "variance_pct": {
+              "type": "number",
+              "description": "Computed: ((new_unit_cost - historical_avg_cost) / historical_avg_cost) * 100. Positive means price increase."
+            },
+            "order_id": {
+              "type": "integer",
+              "description": "The inbound order that triggered the cost variance alert."
+            },
+            "variance_direction": {
+              "type": "string",
+              "enum": ["increase", "decrease"],
+              "description": "Human-readable direction of the variance: 'increase' if new_unit_cost > historical_avg_cost, 'decrease' otherwise."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: login_failed — Category: Authentication/Security — PII: email is masked before storage; ip_address collected but anonymised after 90 days",
+      "properties": {
+        "event_type": { "const": "login_failed" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["failure_reason", "ip_address"],
+          "properties": {
+            "failure_reason": {
+              "type": "string",
+              "enum": ["invalid_password", "account_disabled", "unknown_email"],
+              "description": "Specific reason why authentication failed."
+            },
+            "ip_address": {
+              "type": "string",
+              "description": "WARNING: PII SENSITIVE. Source IP address. MUST be anonymised after 90 days (last octet zeroed for IPv4)."
+            },
+            "email": {
+              "type": "string",
+              "description": "WARNING: PII SENSITIVE. Email address used in the failed login attempt. MUST be masked before storage: e.g. 'j***@example.com'. Only the first character and domain should be visible. Full email MUST NOT be stored in any telemetry store."
+            },
+            "user_agent": {
+              "type": "string",
+              "description": "Browser/client identifier string."
+            },
+            "attempt_count_for_user": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Rolling count of consecutive failed attempts for this email within the current rate-limit window."
+            },
+            "source": {
+              "type": "string",
+              "enum": ["backoffice", "website", "api"],
+              "description": "Interface where the login was attempted."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: login_succeeded — Category: Authentication/Security — PII: None (only internal user ID)",
+      "properties": {
+        "event_type": { "const": "login_succeeded" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["user_id", "role"],
+          "properties": {
+            "user_id": {
+              "type": "string",
+              "description": "Internal user ID (hex 8-char). Not public PII but treated as sensitive internal identifier."
+            },
+            "role": {
+              "type": "string",
+              "enum": ["admin", "manager", "user"],
+              "description": "User role at the time of login."
+            },
+            "office_context": {
+              "type": "string",
+              "enum": ["valencia", "miami", "unassigned"],
+              "description": "Office associated with the user's profile, if any."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: session_expired — Category: Authentication/Security — PII: None (user_id may not be extractable from expired token)",
+      "properties": {
+        "event_type": { "const": "session_expired" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["endpoint"],
+          "properties": {
+            "user_id": {
+              "type": ["string", "null"],
+              "description": "User ID extracted from the expired JWT token. May be null if the token is too corrupted to decode."
+            },
+            "endpoint": {
+              "type": "string",
+              "description": "The API endpoint the user was trying to access when the session was found expired."
+            },
+            "token_age_minutes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Age of the expired token in minutes (calculated from the 'iat' claim). Helps diagnose if sessions are too short."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: user_registered — Category: User Management — PII: email is handled at registration layer; telemetry event does NOT include email",
+      "properties": {
+        "event_type": { "const": "user_registered" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["user_id", "role"],
+          "properties": {
+            "user_id": {
+              "type": "string",
+              "description": "Internal user ID (hex 8-char) of the newly registered user."
+            },
+            "role": {
+              "type": "string",
+              "enum": ["admin", "manager", "user"],
+              "description": "Role assigned to the new user."
+            },
+            "profile_completed": {
+              "type": "boolean",
+              "description": "Indicates whether the user completed their profile (name, phone) during registration."
+            },
+            "registered_by": {
+              "type": "string",
+              "description": "User ID of the admin who created this account, or 'self' if the user registered themselves."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: outbound_order_rejected_insufficient_stock — Category: Inventory/Operations — PII: None",
+      "properties": {
+        "event_type": { "const": "outbound_order_rejected_insufficient_stock" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["office", "product_id", "product_category", "programme_id", "requested_quantity", "available_stock"],
+          "properties": {
+            "office": {
+              "type": "string",
+              "enum": ["valencia", "miami"],
+              "description": "Office where the rejection occurred."
+            },
+            "product_id": {
+              "type": "integer",
+              "description": "Product that was requested but lacks sufficient stock."
+            },
+            "product_category": {
+              "type": "string",
+              "enum": ["training_kit", "certification", "onboarding_equipment"],
+              "description": "Category of the product."
+            },
+            "programme_id": {
+              "type": "string",
+              "description": "Programme identifier."
+            },
+            "requested_quantity": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Quantity the user requested."
+            },
+            "available_stock": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Actual available stock at the time of the request."
+            },
+            "deficit": {
+              "type": "integer",
+              "description": "Computed: requested_quantity - available_stock. How many additional units were needed."
+            },
+            "currency": {
+              "type": "string",
+              "enum": ["EUR", "USD"],
+              "description": "Office local currency."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: api_error_response — Category: Performance/Error — PII: error_detail MUST be sanitised (no stack traces, no PII, no tokens)",
+      "properties": {
+        "event_type": { "const": "api_error_response" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["endpoint", "method", "status_code"],
+          "properties": {
+            "endpoint": {
+              "type": "string",
+              "description": "The API endpoint path that returned the error (e.g. '/inventory/orders/inbound')."
+            },
+            "method": {
+              "type": "string",
+              "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"],
+              "description": "HTTP method of the request."
+            },
+            "status_code": {
+              "type": "integer",
+              "minimum": 400,
+              "maximum": 599,
+              "description": "HTTP status code returned. 4xx for client errors, 5xx for server errors."
+            },
+            "error_detail": {
+              "type": "string",
+              "description": "WARNING: MUST BE SANITISED. Human-readable error detail. Must NOT contain: stack traces, database credentials, JWT tokens, personal data, or internal IP addresses. Limit to 500 characters. If no safe detail exists, use a generic description."
+            },
+            "user_id": {
+              "type": ["string", "null"],
+              "description": "User ID of the authenticated user who received the error. Null for unauthenticated requests."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: api_latency_high — Category: Performance/Error — PII: None",
+      "properties": {
+        "event_type": { "const": "api_latency_high" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["endpoint", "method", "duration_ms", "threshold_ms"],
+          "properties": {
+            "endpoint": {
+              "type": "string",
+              "description": "The API endpoint path that exceeded the latency threshold."
+            },
+            "method": {
+              "type": "string",
+              "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"],
+              "description": "HTTP method of the request."
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Actual response time in milliseconds."
+            },
+            "threshold_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The latency threshold that was exceeded (e.g. 2000)."
+            },
+            "status_code": {
+              "type": "integer",
+              "description": "HTTP status code of the response."
+            },
+            "user_id": {
+              "type": ["string", "null"],
+              "description": "User ID of the authenticated user who experienced the slow response."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: backoffice_page_viewed — Category: UX/Navigation — PII: None (user_id is internal identifier only)",
+      "properties": {
+        "event_type": { "const": "backoffice_page_viewed" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["page", "user_id"],
+          "properties": {
+            "page": {
+              "type": "string",
+              "description": "Section of the backoffice that was viewed. Use dot notation for nested sections (e.g. 'inventory.products', 'inventory.orders', 'users.list', 'incidents.analyze', 'profile')."
+            },
+            "user_id": {
+              "type": "string",
+              "description": "Internal user ID of the operator viewing the page."
+            },
+            "role": {
+              "type": "string",
+              "enum": ["admin", "manager", "user"],
+              "description": "Role of the viewing user."
+            },
+            "session_duration_seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Seconds spent on this page before navigating away. Computed client-side."
+            },
+            "referrer_page": {
+              "type": "string",
+              "description": "The page the user came from (e.g. 'inventory.products' -> 'inventory.orders'). Uses same dot notation as 'page'."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: flow_abandoned — Category: UX/Navigation — PII: None",
+      "properties": {
+        "event_type": { "const": "flow_abandoned" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["flow_name", "step_reached", "user_id"],
+          "properties": {
+            "flow_name": {
+              "type": "string",
+              "enum": ["create_inbound_order", "create_outbound_order", "register_user", "create_product", "reset_password"],
+              "description": "Name of the multi-step flow that was abandoned."
+            },
+            "step_reached": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Index (0-based) of the last completed step in the flow before abandonment."
+            },
+            "user_id": {
+              "type": "string",
+              "description": "Internal user ID of the operator who abandoned the flow."
+            },
+            "time_spent_seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Total seconds the user spent in the flow before abandoning."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    },
+    {
+      "description": "Event: supplier_api_call_failed — Category: Integration/Supplier — PII: error_message MUST be sanitised (no API keys, no internal URLs)",
+      "properties": {
+        "event_type": { "const": "supplier_api_call_failed" },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["supplier_id", "endpoint", "http_status"],
+          "properties": {
+            "supplier_id": {
+              "type": "string",
+              "description": "Identifier of the external supplier whose API call failed."
+            },
+            "endpoint": {
+              "type": "string",
+              "description": "The external endpoint that was called (e.g. '/api/v1/orders'). Internal URL path only — do not include full URL with API keys."
+            },
+            "http_status": {
+              "type": ["integer", "string"],
+              "description": "HTTP status returned by the supplier API, or the string 'timeout' if the request timed out."
+            },
+            "error_message": {
+              "type": "string",
+              "description": "WARNING: MUST BE SANITISED. Error message from the supplier API. Must NOT contain: API keys, authentication tokens, internal network paths, or full URLs. Limit to 500 characters."
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Duration of the failed API call in milliseconds."
+            }
+          }
+        }
+      },
+      "required": ["event_type", "properties"]
+    }
+  ],
+  "examples": [
+    {
+      "eventId": "a1b2c3d4-e5f6-4789-abcd-ef0123456789",
+      "timestamp": "2026-12-09T10:30:00.000Z",
+      "sessionId": "sess_abc123",
+      "userId": "e7f8a901",
+      "event_type": "inbound_order_created",
+      "schemaVersion": "1.0.0",
+      "requestId": "req_xyz_789",
+      "source": "backend-api",
+      "severity": "info",
+      "properties": {
+        "office": "valencia",
+        "product_id": 42,
+        "product_category": "training_kit",
+        "programme_id": "b2b-sales",
+        "quantity": 50,
+        "currency": "EUR",
+        "supplier": "PrintCorp S.L.",
+        "unit_cost": 12.50,
+        "order_id": 103
+      },
+      "environment": "production"
+    }
+  ]
+}
