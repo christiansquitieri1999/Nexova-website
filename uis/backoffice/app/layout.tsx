@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
 import AuthGuard from "@/components/auth-guard";
 import NavBar from "@/components/nav-bar";
+import { TelemetryProvider } from "@/lib/telemetry-provider";
 import Loading from "./loading";
 import "./globals.css";
 
@@ -34,12 +35,14 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
       </head>
       <body className="min-h-full flex flex-col">
-        <AuthGuard>
-          <Suspense fallback={<Loading />}>
-            <NavBar />
-            <main className="flex-1">{children}</main>
-          </Suspense>
-        </AuthGuard>
+              <TelemetryProvider>
+                <AuthGuard>
+                  <Suspense fallback={<Loading />}>
+                    <NavBar />
+                    <main className="flex-1">{children}</main>
+                  </Suspense>
+                </AuthGuard>
+              </TelemetryProvider>
       </body>
     </html>
   );

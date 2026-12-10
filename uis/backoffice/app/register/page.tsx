@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
-import { register } from "@/lib/auth";
+import { getToken, register } from "@/lib/auth";
+import { track } from "@/lib/telemetry";
 
 interface FieldErrors {
   email?: string;
@@ -34,6 +35,25 @@ export default function RegisterPage() {
 
       try {
         await register({ email, password, name, phone, address });
+              // Decode userId and role from the stored JWT
+              const token = getToken();
+              let userId = "";
+              let role = "user";
+              if (token) {
+                try {
+                  const payload = JSON.parse(atob(token.split(".")[1]));
+                  userId = payload.sub ?? payload.id ?? payload.user_id ?? "";
+                  role = payload.role ?? "user";
+                } catch {
+                  // ignore parse errors
+                }
+              }
+              track("user_registered", {
+                user_id: userId,
+                role: role,
+                profile_completed: !!(name || phone || address),
+                registered_by: "self",
+              });
         // Token is stored by `register()`; navigate to home
         router.replace("/");
       } catch (err) {
