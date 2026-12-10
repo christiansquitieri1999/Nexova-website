@@ -4,8 +4,13 @@ import { Suspense } from "react";
 import AuthGuard from "@/components/auth-guard";
 import NavBar from "@/components/nav-bar";
 import { TelemetryProvider } from "@/lib/telemetry-provider";
+import { reportWebVitals } from "@/lib/web-vitals";
+import type { WebVitalMetric } from "@/lib/web-vitals";
 import Loading from "./loading";
 import "./globals.css";
+
+export { reportWebVitals };
+export type { WebVitalMetric };
 
 const geistSans = Geist({
   variable: "--font-geist-sans",

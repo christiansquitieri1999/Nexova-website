@@ -9,6 +9,7 @@
  */
 
 import { fetchSafely, readJsonSafely } from "@/lib/api-error";
+import { track } from "@/lib/telemetry";
 
 export const AUTH_API_URL =
   process.env.NEXT_PUBLIC_AUTH_API_URL ?? "http://127.0.0.1:8002";
@@ -137,6 +138,29 @@ export async function authFetch(
   );
 
   if (response.status === 401 && typeof window !== "undefined") {
+      // Try to extract token age from the (now being-cleared) JWT
+      const oldToken = getToken();
+      let tokenAgeMinutes = 0;
+      let userId: string | null = null;
+      if (oldToken) {
+        try {
+          const payload = JSON.parse(atob(oldToken.split(".")[1]));
+          const iat = payload.iat as number | undefined;
+          userId = (payload.sub ?? payload.id ?? payload.user_id ?? null) as string | null;
+          if (iat) {
+            tokenAgeMinutes = Math.round((Date.now() / 1000 - iat) / 60);
+          }
+        } catch {
+          // ignore parse errors
+        }
+      }
+
+      track("session_expired", {
+        endpoint: typeof input === "string" ? input.split("?")[0].replace(/https?:\/\/[^/]+/, "") : "unknown",
+        user_id: userId,
+        token_age_minutes: tokenAgeMinutes,
+      });
+
     clearToken();
     const currentPath = window.location.pathname;
     if (currentPath !== "/login" && currentPath !== "/register") {

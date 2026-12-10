@@ -48,12 +48,21 @@ function LoginForm() {
       } catch (err) {
               const errorMsg = err instanceof Error ? err.message : "Login failed. Please try again.";
               setError(errorMsg);
-              // Determine failure reason from the message
-              let failureReason = "invalid_password";
-              if (errorMsg.toLowerCase().includes("not found") || errorMsg.toLowerCase().includes("unknown")) {
-                failureReason = "unknown_email";
+                    // Determine failure reason from the message — NEVER include the
+                    // user's email or password in the tracked event.
+                    let failureReason: string;
+                    if (
+                      errorMsg.toLowerCase().includes("unavailable") ||
+                      errorMsg.toLowerCase().includes("network") ||
+                      errorMsg.toLowerCase().includes("failed to fetch")
+                    ) {
+                      failureReason = "network_error";
+                    } else if (errorMsg.toLowerCase().includes("not found") || errorMsg.toLowerCase().includes("unknown")) {
+                      failureReason = "invalid_credentials";
               } else if (errorMsg.toLowerCase().includes("disabled") || errorMsg.toLowerCase().includes("inactive")) {
-                failureReason = "account_disabled";
+                      failureReason = "invalid_credentials";
+                    } else {
+                      failureReason = "invalid_credentials";
               }
               track("login_failed", {
                 failure_reason: failureReason,

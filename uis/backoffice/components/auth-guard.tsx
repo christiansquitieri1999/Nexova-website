@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getToken } from "@/lib/auth";
+import { track } from "@/lib/telemetry";
 import { isPublicBackofficePath } from "@/lib/auth-routes";
 
 /**
@@ -35,6 +36,32 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     ) {
       // Already authenticated on login/register → go home
       router.replace("/");
+      } else if (!token && isPublic) {
+        // Public page, no token — nothing to track
+        const frame = window.requestAnimationFrame(() => setAllowed(true));
+        return () => window.cancelAnimationFrame(frame);
+      } else if (token) {
+        // Token is present — check if expired (JWT `exp` claim)
+        try {
+          const payload = JSON.parse(atob(token.split(".")[1]));
+          const exp = payload.exp as number | undefined;
+          const userId = (payload.sub ?? payload.id ?? payload.user_id ?? null) as string | null;
+          if (exp && Date.now() / 1000 > exp) {
+            // Token expired — the backend would return 401 on the next API call,
+            // but we can proactively track it.
+            track("session_expired", {
+              endpoint: pathname,
+              user_id: userId,
+              token_age_minutes: payload.iat
+                ? Math.round((Date.now() / 1000 - (payload.iat as number)) / 60)
+                : 0,
+            });
+          }
+        } catch {
+          // ignore malformed token
+        }
+        const frame = window.requestAnimationFrame(() => setAllowed(true));
+        return () => window.cancelAnimationFrame(frame);
     } else {
       // Everything is fine
       const frame = window.requestAnimationFrame(() => setAllowed(true));
