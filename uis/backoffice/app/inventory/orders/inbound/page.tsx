@@ -10,6 +10,7 @@ import {
   type InboundFormValues,
 } from "@/lib/inventory-validation";
 import { CATEGORY_LABELS, VALID_OFFICES } from "@/types/inventory";
+import { track } from "@/lib/telemetry";
 import {
   Field,
   FormAlert,
@@ -116,6 +117,39 @@ function InboundOrderForm() {
     setSubmitting(true);
     try {
       await createInboundOrder(result.data);
+          // Map internal category to telemetry category
+          const product = products.find((p) => p.id === result.data.asset_id);
+          const categoryMap: Record<string, string> = {
+            training_materials: "training_kit",
+            hardware: "onboarding_equipment",
+            peripherals: "onboarding_equipment",
+            office_supplies: "onboarding_equipment",
+          };
+          const productCategory = product ? categoryMap[product.category] || "training_kit" : "training_kit";
+
+          track("inbound_order_created", {
+            office: result.data.office.toLowerCase(),
+            product_id: result.data.asset_id,
+            product_category: productCategory,
+            programme_id: "",
+            quantity: result.data.quantity,
+            currency: result.data.office.toLowerCase() === "valencia" ? "EUR" : "USD",
+            supplier: result.data.supplier,
+            order_id: 0,
+          });
+          track("kit_cost_variance_detected", {
+            office: result.data.office.toLowerCase(),
+            product_id: result.data.asset_id,
+            product_category: productCategory,
+            programme_id: "",
+            quantity: result.data.quantity,
+            currency: result.data.office.toLowerCase() === "valencia" ? "EUR" : "USD",
+            supplier: result.data.supplier,
+            new_unit_cost: 0,
+            historical_avg_cost: 0,
+            variance_pct: 0,
+            order_id: 0,
+          });
       setForm(EMPTY_FORM);
       setSuccessMessage(
         `Inbound order for ${result.data.quantity} unit${

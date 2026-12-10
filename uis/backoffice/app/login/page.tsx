@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useState } from "react";
-import { login } from "@/lib/auth";
+import { login, getToken } from "@/lib/auth";
+import { track } from "@/lib/telemetry";
 
 /** Inner form that accesses useSearchParams (client-only). */
 function LoginForm() {
@@ -25,12 +26,48 @@ function LoginForm() {
 
       try {
         await login({ email, password });
+              // Decode userId and role from the stored JWT
+              const token = getToken();
+              let userId = "";
+              let role = "user";
+              if (token) {
+                try {
+                  const payload = JSON.parse(atob(token.split(".")[1]));
+                  userId = payload.sub ?? payload.id ?? payload.user_id ?? "";
+                  role = payload.role ?? "user";
+                } catch {
+                  // ignore parse errors
+                }
+              }
+              track("login_succeeded", {
+                user_id: userId,
+                role: role,
+              });
         // Success — token is already stored by `login()`; navigate
         router.replace(redirectTo);
       } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Login failed. Please try again.",
-        );
+              const errorMsg = err instanceof Error ? err.message : "Login failed. Please try again.";
+              setError(errorMsg);
+                    // Determine failure reason from the message — NEVER include the
+                    // user's email or password in the tracked event.
+                    let failureReason: string;
+                    if (
+                      errorMsg.toLowerCase().includes("unavailable") ||
+                      errorMsg.toLowerCase().includes("network") ||
+                      errorMsg.toLowerCase().includes("failed to fetch")
+                    ) {
+                      failureReason = "network_error";
+                    } else if (errorMsg.toLowerCase().includes("not found") || errorMsg.toLowerCase().includes("unknown")) {
+                      failureReason = "invalid_credentials";
+              } else if (errorMsg.toLowerCase().includes("disabled") || errorMsg.toLowerCase().includes("inactive")) {
+                      failureReason = "invalid_credentials";
+                    } else {
+                      failureReason = "invalid_credentials";
+              }
+              track("login_failed", {
+                failure_reason: failureReason,
+                ip_address: "",
+              });
       } finally {
         setLoading(false);
       }

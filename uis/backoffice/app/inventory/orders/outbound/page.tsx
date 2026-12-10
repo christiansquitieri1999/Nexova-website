@@ -15,6 +15,7 @@ import {
   VALID_EXIT_TYPES,
   VALID_OFFICES,
 } from "@/types/inventory";
+import { track } from "@/lib/telemetry";
 import {
   Field,
   FormAlert,
@@ -135,12 +136,75 @@ function OutboundOrderForm() {
     const result = validateOutboundOrder(form, products);
     if (!result.valid) {
       setSubmitError(result.error);
+          // Track insufficient stock rejection
+          if (result.error.toLowerCase().includes("insufficient stock") && selectedProduct) {
+            const prodCategoryMap: Record<string, string> = {
+              training_materials: "training_kit",
+              hardware: "onboarding_equipment",
+              peripherals: "onboarding_equipment",
+              office_supplies: "onboarding_equipment",
+            };
+            const prodCat = prodCategoryMap[selectedProduct.category] || "training_kit";
+            track("outbound_order_rejected_insufficient_stock", {
+              office: selectedProduct.office.toLowerCase(),
+              product_id: selectedProduct.id,
+              product_category: prodCat,
+              programme_id: "",
+              requested_quantity: Number(form.quantity),
+              available_stock: selectedProduct.current_stock,
+            });
+          }
       return;
     }
 
     setSubmitting(true);
     try {
       await createOutboundOrder(result.data);
+
+          // Map internal category to telemetry category
+          const prodCategoryMap: Record<string, string> = {
+            training_materials: "training_kit",
+            hardware: "onboarding_equipment",
+            peripherals: "onboarding_equipment",
+            office_supplies: "onboarding_equipment",
+          };
+          const prodCategory = selectedProduct
+            ? prodCategoryMap[selectedProduct.category] || "training_kit"
+            : "training_kit";
+
+          // Track the outbound order event
+                    // NOTE: assigned_to is NOT sent here to avoid PII risk — the schema
+                    // warns it must be a role descriptor, not a personal name. The raw
+                    // form value could contain personal names, so it is intentionally omitted.
+                    // The allocation_role field is also omitted until we can reliably
+                    // derive it from backend data.
+          track("outbound_order_created", {
+            office: result.data.office.toLowerCase(),
+            product_id: result.data.asset_id,
+            product_category: prodCategory,
+            programme_id: "",
+            quantity: result.data.quantity,
+            currency: result.data.office.toLowerCase() === "valencia" ? "EUR" : "USD",
+            order_id: 0,
+            exit_type: result.data.exit_type,
+          });
+
+          // Check stock threshold after outbound
+          if (selectedProduct) {
+            const remainingStock = selectedProduct.current_stock - result.data.quantity;
+            if (remainingStock <= 5) {
+              track("stock_threshold_triggered", {
+                office: result.data.office.toLowerCase(),
+                product_id: result.data.asset_id,
+                product_category: prodCategory,
+                programme_id: "",
+                quantity: remainingStock,
+                currency: result.data.office.toLowerCase() === "valencia" ? "EUR" : "USD",
+                threshold: 5,
+              });
+            }
+          }
+
       setForm(EMPTY_FORM);
       setSuccessMessage(
         `Outbound order for ${result.data.quantity} unit${
