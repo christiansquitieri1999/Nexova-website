@@ -137,6 +137,45 @@ export async function authFetch(
     networkErrorMessage,
   );
 
+  // Track direct_stock_edit_rejected for 403 responses on stock-editing endpoints
+  if (response.status === 403 && typeof window !== "undefined") {
+    const requestPath =
+      typeof input === "string"
+        ? input.split("?")[0].replace(/https?:\/\/[^/]+/, "")
+        : "unknown";
+    // Detect if the request targets an inventory stock modification outside
+    // the inbound/outbound order flow
+    if (
+      requestPath.includes("/inventory/") &&
+      !requestPath.includes("/orders/") &&
+      (requestPath.includes("stock") ||
+        requestPath.includes("edit") ||
+        requestPath.includes("update"))
+    ) {
+      try {
+        const token = getToken();
+        let productId: number | null = null;
+        let office = "unknown";
+        if (token) {
+          const payload = JSON.parse(atob(token.split(".")[1]));
+          office = payload.office ?? "unknown";
+        }
+        track("direct_stock_edit_rejected", {
+          office,
+          product_id: productId,
+          product_category: "unknown",
+          programme_id: "unknown",
+          quantity: 0,
+          currency: "unknown",
+          endpoint: requestPath,
+          http_method: (init?.method as string) ?? "GET",
+        });
+      } catch {
+        // silent — telemetry must not break the app
+      }
+    }
+  }
+
   if (response.status === 401 && typeof window !== "undefined") {
       // Try to extract token age from the (now being-cleared) JWT
       const oldToken = getToken();

@@ -173,6 +173,11 @@ function OutboundOrderForm() {
             : "training_kit";
 
           // Track the outbound order event
+                    // NOTE: assigned_to is NOT sent here to avoid PII risk — the schema
+                    // warns it must be a role descriptor, not a personal name. The raw
+                    // form value could contain personal names, so it is intentionally omitted.
+                    // The allocation_role field is also omitted until we can reliably
+                    // derive it from backend data.
           track("outbound_order_created", {
             office: result.data.office.toLowerCase(),
             product_id: result.data.asset_id,
@@ -182,7 +187,6 @@ function OutboundOrderForm() {
             currency: result.data.office.toLowerCase() === "valencia" ? "EUR" : "USD",
             order_id: 0,
             exit_type: result.data.exit_type,
-            assigned_to: result.data.exit_type === "allocation" ? result.data.assigned_to : null,
           });
 
           // Check stock threshold after outbound

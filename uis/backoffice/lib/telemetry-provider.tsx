@@ -14,6 +14,7 @@
 import { usePathname } from "next/navigation";
 import { Component, type ErrorInfo, type ReactNode, useEffect, useRef } from "react";
 import { track } from "@/lib/telemetry";
+import { getToken } from "@/lib/auth";
 
 // ---------------------------------------------------------------------------
 // Page view tracking
@@ -55,8 +56,21 @@ function pathToPageSection(pathname: string): string {
 function trackPageView(pathname: string): void {
   const page = pathToPageSection(pathname);
 
+  // Decode user_id from stored JWT for the required field
+  let userId = "";
+  try {
+    const token = getToken();
+    if (token) {
+      const payload = JSON.parse(atob(token.split(".")[1]));
+      userId = payload.sub ?? payload.id ?? payload.user_id ?? "";
+    }
+  } catch {
+    // ignore malformed token
+  }
+
   track("backoffice_page_viewed", {
     page,
+    user_id: userId,
   });
 }
 
