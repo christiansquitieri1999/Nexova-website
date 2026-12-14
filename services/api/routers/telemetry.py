@@ -21,6 +21,7 @@ import logging
 from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic.alias_generators import to_camel
 
 from database import engine
 from models import TelemetryEventRecord
@@ -39,9 +40,16 @@ class TelemetryEvent(BaseModel):
 
     Conforms to the schema defined in docs/telemetry/event-schemas.json.
     Every event emitted by any system component MUST conform to this shape.
+
+    Accepts both camelCase (frontend JSON) and snake_case (backend code)
+    field names via alias_generator=to_camel + populate_by_name=True.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+        extra="forbid",
+        alias_generator=to_camel,
+        populate_by_name=True,
+    )
 
     eventId: str = Field(
         ...,
@@ -63,7 +71,6 @@ class TelemetryEvent(BaseModel):
         ...,
         description="Event type in entity_action format (e.g. 'inbound_order_created').",
         pattern=r"^[a-z][a-z0-9_]*_[a-z][a-z0-9_]*$",
-            alias="eventType",
     )
     schemaVersion: str = Field(
         ...,
