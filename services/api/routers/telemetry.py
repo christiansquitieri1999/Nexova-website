@@ -1,35 +1,36 @@
-"""Telemetry ingestion router — Phase 2 stub endpoint.
+"""Telemetry ingestion router — Phase 3 real endpoint.
 
-This endpoint is temporary and for verification purposes only.
-Its only purpose is to let you check that the payload arrives
-with the correct format.
+Replaces the Phase 2 stub. Validates each event individually using the
+TelemetryEvent Pydantic model, persists valid events to Supabase in a
+single bulk INSERT, and reports detailed counts.
 
-Phase 3 will replace it with real validation + persistence in Supabase.
+Key design decisions (per tech-lead brief):
+- Per-event parsing: the request body is typed loosely, then each raw
+  dict is validated via `TelemetryEvent.model_validate()` in a try/except
+  loop. This allows partial acceptance of mixed-validity batches.
+- Bulk insert: all valid events in the batch are inserted in a single
+  transaction — one INSERT per batch, not per event.
+- Write-only: telemetry events are immutable facts. No UPDATE or DELETE.
 """
 
 from __future__ import annotations
 
-import os
+from datetime import datetime, timezone
 import logging
 
-from fastapi import APIRouter, status
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, Request, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from database import engine
+from models import TelemetryEventRecord
 
 logger = logging.getLogger("nexova.telemetry")
-
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
-
-TELEMETRY_ENDPOINT = os.getenv(
-    "TELEMETRY_ENDPOINT",
-    "http://127.0.0.1:8002/telemetry/events",
-)
 
 router = APIRouter(prefix="/telemetry")
 
 # ---------------------------------------------------------------------------
-# Envelope model
+# Envelope model (kept unchanged from Phase 2 — the contract)
 # ---------------------------------------------------------------------------
 
 
@@ -38,7 +39,6 @@ class TelemetryEvent(BaseModel):
 
     Conforms to the schema defined in docs/telemetry/event-schemas.json.
     Every event emitted by any system component MUST conform to this shape.
-    This model is designed to be reused as-is in Phase 3 (real persistence).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -63,6 +63,7 @@ class TelemetryEvent(BaseModel):
         ...,
         description="Event type in entity_action format (e.g. 'inbound_order_created').",
         pattern=r"^[a-z][a-z0-9_]*_[a-z][a-z0-9_]*$",
+            alias="eventType",
     )
     schemaVersion: str = Field(
         ...,
@@ -92,27 +93,75 @@ class TelemetryEvent(BaseModel):
     )
 
 
-class TelemetryBatchRequest(BaseModel):
-    """Wrapper for a batch of telemetry events sent from the frontend."""
+# ---------------------------------------------------------------------------
+# Loose batch envelope (intentionally NOT typed as list[TelemetryEvent])
+# ---------------------------------------------------------------------------
 
-    events: list[TelemetryEvent] = Field(
+
+class BatchEnvelope(BaseModel):
+    """Minimal envelope — typed loosely so per-event parsing controls validity."""
+
+    events: list[dict] = Field(
         ...,
         min_length=1,
-        description="One or more telemetry events to ingest.",
-    )
-
-
-class TelemetryBatchResponse(BaseModel):
-    """Response returned by the stub endpoint."""
-
-    received: int = Field(
-        ...,
-        description="Number of events successfully received in this batch.",
+        description="One or more raw event dicts. Each is validated individually.",
     )
 
 
 # ---------------------------------------------------------------------------
-# Endpoints
+# Response model
+# ---------------------------------------------------------------------------
+
+
+class TelemetryBatchResponse(BaseModel):
+    """Response returned by the real persistence endpoint."""
+
+    received: int = Field(
+        ...,
+        description="Total number of events received in this batch.",
+    )
+    stored: int = Field(
+        ...,
+        description="Number of events successfully validated and persisted.",
+    )
+    rejected: int = Field(
+        ...,
+        description="Number of events that failed schema validation.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _parse_timestamp(ts: str) -> datetime:
+    """Parse an ISO 8601 UTC timestamp string to a datetime object."""
+    # Normalise: handle both ".000Z" and fully-precise formats
+    if ts.endswith("Z"):
+        ts = ts[:-1] + "+00:00"
+    return datetime.fromisoformat(ts)
+
+
+def _event_to_record(event: TelemetryEvent) -> TelemetryEventRecord:
+    """Map a validated TelemetryEvent to a TelemetryEventRecord for insert."""
+    return TelemetryEventRecord(
+        event_id=event.eventId,
+        timestamp=_parse_timestamp(event.timestamp),
+        session_id=event.sessionId,
+        user_id=event.userId,
+        event_type=event.event_type,
+        schema_version=event.schemaVersion,
+        request_id=event.requestId,
+        source=event.source,
+        severity=event.severity,
+        environment=event.environment,
+        tags=event.properties,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Endpoints (unchanged URL — only what happens inside changes)
 # ---------------------------------------------------------------------------
 
 
@@ -121,31 +170,69 @@ class TelemetryBatchResponse(BaseModel):
     response_model=TelemetryBatchResponse,
     status_code=status.HTTP_200_OK,
 )
-def ingest_events(payload: TelemetryBatchRequest) -> TelemetryBatchResponse:
+def ingest_events(request: Request, payload: BatchEnvelope) -> JSONResponse:
     """Ingest a batch of telemetry events.
 
-    Phase 2 (stub): validates the request format, logs the events,
-    and returns 200 OK without persisting anything.
-
-    Phase 3: this same endpoint will validate against per-event schema
-    rules and persist events to Supabase.
+    Replaces the Phase 2 stub with real persistence:
+    - Each raw event dict is validated against TelemetryEvent individually.
+    - Valid events are bulk-inserted in a single transaction.
+    - Invalid events are counted in `rejected` — the valid ones are still
+      stored (partial acceptance).
+    - The endpoint always returns 200 as long as the envelope itself is
+      parseable.
     """
-    count = len(payload.events)
-    event_types = [e.event_type for e in payload.events]
+    received = len(payload.events)
+    valid_records: list[TelemetryEventRecord] = []
+    rejected = 0
 
+    for raw in payload.events:
+        try:
+            validated = TelemetryEvent.model_validate(raw)
+            valid_records.append(_event_to_record(validated))
+        except ValidationError as exc:
+            rejected += 1
+            logger.warning(
+                "Telemetry event rejected: eventId=%s errors=%s",
+                raw.get("eventId", "unknown"),
+                exc.errors(include_url=False),
+            )
+
+    stored = 0
+    if valid_records:
+        try:
+            from sqlmodel import Session as S
+
+            with S(engine) as session:
+                session.add_all(valid_records)
+                session.commit()
+                stored = len(valid_records)
+        except Exception as exc:
+            logger.error(
+                "Bulk insert failed — %d events lost: %s",
+                len(valid_records),
+                exc,
+            )
+            # Events were validated but not stored — count as rejected
+            rejected += len(valid_records)
+            stored = 0
+
+    event_types = [
+        e.get("event_type", "?") for e in payload.events
+    ]
     logger.info(
-        "Telemetry batch received — %d event(s): %s",
-        count,
-        ", ".join(event_types),
+        "Telemetry batch processed — received=%d stored=%d rejected=%d "
+        "types=[%s]",
+        received,
+        stored,
+        rejected,
+        ", ".join(event_types[:10]),
     )
 
-    for event in payload.events:
-        logger.debug(
-            "  [%s] eventId=%s userId=%s sessionId=%s",
-            event.event_type,
-            event.eventId,
-            event.userId,
-            event.sessionId,
-        )
-
-    return TelemetryBatchResponse(received=count)
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content={
+            "received": received,
+            "stored": stored,
+            "rejected": rejected,
+        },
+    )

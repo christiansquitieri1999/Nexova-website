@@ -1,10 +1,11 @@
-"""SQLModel ORM models for Nexova inventory data."""
+"""SQLModel ORM models for Nexova inventory and telemetry data."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from sqlalchemy import CheckConstraint
+from sqlalchemy import CheckConstraint, Column, Index
 from sqlmodel import Field, SQLModel
+from sqlalchemy.dialects.postgresql import JSONB
 
 
 class Asset(SQLModel, table=True):
@@ -53,6 +54,71 @@ class AssetEntry(SQLModel, table=True):
         nullable=False,
     )
     user_uuid: str = Field(min_length=1, max_length=200)
+
+
+class TelemetryEventRecord(SQLModel, table=True):
+    """Telemetry event storage table — write-only, immutable.
+
+    Each row maps one validated TelemetryEvent envelope to a fixed-column
+    row. The `properties` dict is stored in the `tags` JSONB column so that
+    analytical queries can filter on any business dimension (office,
+    product_id, programme_id, etc.) without schema changes.
+
+    Invariants:
+    - Write-only: never updated or deleted after insertion.
+    - The fixed columns support the analytical queries of the next project.
+    - `tags` stores the envelope `properties` object (allowlist keys only).
+    """
+
+    __tablename__ = "telemetry_events"  # type: ignore[assignment]
+    __table_args__ = (
+        Index("idx_telemetry_timestamp", "timestamp"),
+        Index("idx_telemetry_event_type", "event_type"),
+        Index("idx_telemetry_tags", "tags", postgresql_using="gin"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    event_id: str = Field(
+        sa_column_kwargs={"unique": True, "nullable": False},
+        description="Globally unique event identifier (UUID v4).",
+    )
+    timestamp: datetime = Field(
+        nullable=False,
+        index=False,
+        description="When the event occurred (ISO 8601 UTC).",
+    )
+    session_id: str | None = Field(
+        default=None, nullable=True, max_length=100
+    )
+    user_id: str | None = Field(
+        default=None, nullable=True, max_length=100
+    )
+    event_type: str = Field(
+        nullable=False, max_length=100,
+        description="Event type in entity_action format.",
+    )
+    schema_version: str = Field(
+        nullable=False, max_length=20,
+        description="Semantic version of the event envelope schema.",
+    )
+    request_id: str = Field(
+        nullable=False, max_length=100,
+        description="Correlation ID linking frontend to backend.",
+    )
+    source: str = Field(
+        nullable=False, max_length=50, default="backend-api",
+    )
+    severity: str = Field(
+        nullable=False, max_length=20, default="info",
+    )
+    environment: str = Field(
+        nullable=False, max_length=20, default="development",
+    )
+    tags: dict = Field(
+        default_factory=dict,
+        sa_column=Column(JSONB, nullable=False, server_default="{}"),
+        description="Event-specific properties stored as JSONB.",
+    )
 
 
 class AssetExit(SQLModel, table=True):
