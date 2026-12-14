@@ -41,13 +41,13 @@ engine = (
 
 
 def init_db() -> bool:
-    """Create SQLModel inventory tables and report whether initialization ran."""
+    """Create SQLModel inventory + telemetry tables and report whether initialization ran."""
     if engine is None:
         return False
     try:
-        from models import Asset, AssetEntry, AssetExit
+        from models import Asset, AssetEntry, AssetExit, TelemetryEventRecord
 
-        del Asset, AssetEntry, AssetExit
+        del Asset, AssetEntry, AssetExit, TelemetryEventRecord
         SQLModel.metadata.create_all(engine)
     except SQLAlchemyError:
         return False
