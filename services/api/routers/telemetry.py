@@ -1,8 +1,7 @@
-"""Telemetry ingestion router — Phase 3 real endpoint.
+"""Telemetry ingestion and report router.
 
-Replaces the Phase 2 stub. Validates each event individually using the
-TelemetryEvent Pydantic model, persists valid events to Supabase in a
-single bulk INSERT, and reports detailed counts.
+Phase 3 — real ingestion endpoint (replaces the stub).
+Phase 4 — report endpoint serving operational metrics.
 
 Key design decisions (per tech-lead brief):
 - Per-event parsing: the request body is typed loosely, then each raw
@@ -11,18 +10,23 @@ Key design decisions (per tech-lead brief):
 - Bulk insert: all valid events in the batch are inserted in a single
   transaction — one INSERT per batch, not per event.
 - Write-only: telemetry events are immutable facts. No UPDATE or DELETE.
+- Report: the analysis pipeline runs separately (analytics.py) and the
+  endpoint calls it with cache — no calculation on every request.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+import json
 import logging
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
+from analytics import build_report, _default_window
+from cache import inventory_cache as cache
 from database import engine
 from models import TelemetryEventRecord
 
@@ -242,4 +246,75 @@ def ingest_events(request: Request, payload: BatchEnvelope) -> JSONResponse:
             "stored": stored,
             "rejected": rejected,
         },
+    )
+
+
+# ===================================================================
+# Phase 4 — Telemetry Operational Report
+# ===================================================================
+
+
+@router.get(
+    "/report",
+    status_code=status.HTTP_200_OK,
+)
+def telemetry_report(
+    start_date: str | None = Query(
+        None,
+        description="Start date (ISO 8601, inclusive). Default: 7 days ago.",
+    ),
+    end_date: str | None = Query(
+        None,
+        description="End date (ISO 8601, exclusive). Default: tomorrow UTC.",
+    ),
+    force_refresh: bool = Query(
+        False,
+        description="Bypass cache and recompute the report.",
+    ),
+) -> JSONResponse:
+    """Return the telemetry operational report for the given period.
+
+    The report is cached with a 60-second TTL.  Pass ``force_refresh=true``
+    to bypass the cache and recompute from the database.
+
+    Metrics included:
+    - ``summary`` — high-level totals for the period
+    - ``volume_by_day`` — event count per day per severity
+    - ``volume_total_by_day`` — raw event volume per day
+    - ``event_type_distribution`` — count per event type
+    - ``error_rate_by_day`` — daily error/warning rate (%)
+    - ``event_type_by_day`` — daily breakdown by event type
+    - ``error_events_detail`` — details of error/critical events
+    - ``period`` — query period boundaries
+    """
+    # Parse optional date parameters
+    start: date | None = None
+    end: date | None = None
+    if start_date:
+        start = date.fromisoformat(start_date)
+    if end_date:
+        end = date.fromisoformat(end_date)
+
+    # Compute default window when omitted
+        if start is None or end is None:
+            dflt_start, dflt_end = _default_window()
+            if start is None:
+                start = dflt_start
+            if end is None:
+                end = dflt_end
+
+    # Build a cache key that includes the date range
+    cache_key = f"telemetry:report:{start or 'default'}:{end or 'default'}"
+
+    if force_refresh:
+        cache.invalidate(cache_key)
+
+    report = cache.get(cache_key)
+    if report is None:
+        report = build_report(start_date=start, end_date=end)
+        cache.set(cache_key, report, ttl_seconds=60)
+
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+            content=json.loads(json.dumps(report, default=str)),
     )
