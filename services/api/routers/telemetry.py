@@ -1,24 +1,28 @@
-"""Telemetry ingestion router — Phase 3 real endpoint.
+"""Telemetry ingestion and report router.
 
-Replaces the Phase 2 stub. Validates each event individually using the
-TelemetryEvent Pydantic model, persists valid events to Supabase in a
-single bulk INSERT, and reports detailed counts.
+Phase 3 -- real ingestion endpoint (replaces the stub).
+Phase 2 -- report endpoint serving operational metrics from the analysis pipeline.
 
 Key design decisions (per tech-lead brief):
 - Per-event parsing: the request body is typed loosely, then each raw
-  dict is validated via `TelemetryEvent.model_validate()` in a try/except
+  dict is validated via TelemetryEvent.model_validate() in a try/except
   loop. This allows partial acceptance of mixed-validity batches.
 - Bulk insert: all valid events in the batch are inserted in a single
-  transaction — one INSERT per batch, not per event.
+  transaction -- one INSERT per batch, not per event.
 - Write-only: telemetry events are immutable facts. No UPDATE or DELETE.
+- Report: the analysis pipeline runs separately and the endpoint calls it
+  with cache -- no calculation on every request.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+import json
 import logging
+import sys
+from pathlib import Path
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
@@ -26,12 +30,28 @@ from pydantic.alias_generators import to_camel
 from database import engine
 from models import TelemetryEventRecord
 
+# Make services/ importable so we can reach telemetry.analysis
+_TELEMETRY_SERVICES_DIR = Path(__file__).resolve().parents[2]
+if str(_TELEMETRY_SERVICES_DIR) not in sys.path:
+    sys.path.insert(0, str(_TELEMETRY_SERVICES_DIR))
+
+from telemetry.analysis import (
+    event_volume_by_office,
+    event_type_composition,
+    warning_event_timeline,
+    order_flow_ratio,
+    events_per_day,
+    error_rate_by_type,
+)
+
+from cache import TTLCache
+
 logger = logging.getLogger("nexova.telemetry")
 
 router = APIRouter(prefix="/telemetry")
 
 # ---------------------------------------------------------------------------
-# Envelope model (kept unchanged from Phase 2 — the contract)
+# Envelope model (kept unchanged from Phase 2 -- the contract)
 # ---------------------------------------------------------------------------
 
 
@@ -106,7 +126,7 @@ class TelemetryEvent(BaseModel):
 
 
 class BatchEnvelope(BaseModel):
-    """Minimal envelope — typed loosely so per-event parsing controls validity."""
+    """Minimal envelope -- typed loosely so per-event parsing controls validity."""
 
     events: list[dict] = Field(
         ...,
@@ -144,7 +164,6 @@ class TelemetryBatchResponse(BaseModel):
 
 def _parse_timestamp(ts: str) -> datetime:
     """Parse an ISO 8601 UTC timestamp string to a datetime object."""
-    # Normalise: handle both ".000Z" and fully-precise formats
     if ts.endswith("Z"):
         ts = ts[:-1] + "+00:00"
     return datetime.fromisoformat(ts)
@@ -168,7 +187,14 @@ def _event_to_record(event: TelemetryEvent) -> TelemetryEventRecord:
 
 
 # ---------------------------------------------------------------------------
-# Endpoints (unchanged URL — only what happens inside changes)
+# Phase 2 -- Report cache
+# ---------------------------------------------------------------------------
+
+_report_cache = TTLCache(default_ttl_seconds=60)
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
 # ---------------------------------------------------------------------------
 
 
@@ -183,7 +209,7 @@ def ingest_events(request: Request, payload: BatchEnvelope) -> JSONResponse:
     Replaces the Phase 2 stub with real persistence:
     - Each raw event dict is validated against TelemetryEvent individually.
     - Valid events are bulk-inserted in a single transaction.
-    - Invalid events are counted in `rejected` — the valid ones are still
+    - Invalid events are counted in rejected -- the valid ones are still
       stored (partial acceptance).
     - The endpoint always returns 200 as long as the envelope itself is
       parseable.
@@ -215,11 +241,10 @@ def ingest_events(request: Request, payload: BatchEnvelope) -> JSONResponse:
                 stored = len(valid_records)
         except Exception as exc:
             logger.error(
-                "Bulk insert failed — %d events lost: %s",
+                "Bulk insert failed -- %d events lost: %s",
                 len(valid_records),
                 exc,
             )
-            # Events were validated but not stored — count as rejected
             rejected += len(valid_records)
             stored = 0
 
@@ -227,7 +252,7 @@ def ingest_events(request: Request, payload: BatchEnvelope) -> JSONResponse:
         e.get("event_type", "?") for e in payload.events
     ]
     logger.info(
-        "Telemetry batch processed — received=%d stored=%d rejected=%d "
+        "Telemetry batch processed -- received=%d stored=%d rejected=%d "
         "types=[%s]",
         received,
         stored,
@@ -242,4 +267,100 @@ def ingest_events(request: Request, payload: BatchEnvelope) -> JSONResponse:
             "stored": stored,
             "rejected": rejected,
         },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 -- Telemetry Operational Report
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/report",
+    status_code=status.HTTP_200_OK,
+)
+def telemetry_report(
+    start_date: str | None = Query(
+        None,
+        description="Start date (ISO 8601, inclusive). Default: 7 days ago UTC.",
+    ),
+    end_date: str | None = Query(
+        None,
+        description="End date (ISO 8601, exclusive). Default: now UTC.",
+    ),
+) -> JSONResponse:
+    """Return the telemetry operational report for the given period.
+
+    The report is cached with a 60-second TTL.  If the same start_date /
+    end_date combination is requested within the TTL, the cached result is
+    returned without recalculating.
+
+    Response structure:
+    ```json
+    {
+      "period": { "from": "...", "to": "..." },
+      "metrics": {
+        "events_per_day": [...],
+        "error_rate_by_type": [...],
+        ...
+      }
+    }
+    ```
+    """
+    # Resolve period: caller-provided dates or defaults
+    now = datetime.now(timezone.utc)
+    end: date
+    start: date
+
+    if end_date:
+        end = date.fromisoformat(end_date)
+    else:
+        end = now.date()
+
+    if start_date:
+        start = date.fromisoformat(start_date)
+    else:
+        start = now.date() - timedelta(days=7)
+
+    # Build cache key from the resolved dates
+    cache_key = f"telemetry:report:{start.isoformat()}:{end.isoformat()}"
+
+    cached = _report_cache.get(cache_key)
+    if cached is not None:
+        logger.debug("Report cache hit for %s", cache_key)
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content=cached,
+        )
+
+    logger.info(
+        "Computing telemetry report for %s to %s",
+        start.isoformat(),
+        end.isoformat(),
+    )
+
+    # Call every metric function with the resolved dates
+    metrics = {
+        "events_per_day": events_per_day(start, end),
+        "error_rate_by_type": error_rate_by_type(start, end),
+        "event_type_composition": event_type_composition(start, end),
+        "event_volume_by_office": event_volume_by_office(start, end),
+        "warning_event_timeline": warning_event_timeline(start, end),
+        "order_flow_ratio": order_flow_ratio(start, end),
+    }
+
+    report = {
+        "period": {
+            "from": start.isoformat(),
+            "to": end.isoformat(),
+        },
+        "metrics": metrics,
+    }
+
+    # Cache and return
+    _report_cache.set(cache_key, report, ttl_seconds=60)
+
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=json.loads(json.dumps(report, default=str)),
     )
