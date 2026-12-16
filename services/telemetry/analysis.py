@@ -41,12 +41,15 @@ logger = logging.getLogger("nexova.telemetry.analysis")
 # ---------------------------------------------------------------------------
 
 
-def _fetch_events(
+def _load_and_refine_events(
     start_date: date,
     end_date: date,
     event_types: list[str] | None = None,
 ) -> pd.DataFrame:
     """Load telemetry events within a date window as a Pandas DataFrame.
+
+    Performs the first three steps of the metric formula in one call:
+        load (SQL) → refine (Pandas) → convert types
 
     Parameters
     ----------
@@ -60,7 +63,8 @@ def _fetch_events(
     Returns
     -------
     pd.DataFrame
-        Columns: timestamp (datetime), event_type, severity, tags (dict), source.
+        Columns: timestamp (datetime), event_type, severity, tags (dict), source,
+        date (date), office, product_category, programme_id.
     """
     sql = """
         SELECT timestamp, event_type, severity, tags, source, session_id, user_id
@@ -130,7 +134,7 @@ def event_volume_by_office(
     Answers: "Which offices generate the most telemetry activity?"
     This is a technical capacity-planning signal.
     """
-    df = _fetch_events(start_date, end_date)
+    df = _load_and_refine_events(start_date, end_date)
     if df.empty:
         return []
 
@@ -163,7 +167,7 @@ def event_type_composition(
     Answers: "What is the distribution of event types in the system?"
     Reveals which operations dominate telemetry volume.
     """
-    df = _fetch_events(start_date, end_date)
+    df = _load_and_refine_events(start_date, end_date)
     if df.empty:
         return []
 
@@ -200,7 +204,7 @@ def warning_event_timeline(
     Answers: "How do warning events trend over time?"
     A sustained increase signals deteriorating operational conditions.
     """
-    df = _fetch_events(start_date, end_date)
+    df = _load_and_refine_events(start_date, end_date)
     if df.empty:
         return []
 
@@ -226,33 +230,43 @@ def warning_event_timeline(
 def order_flow_ratio(
     start_date: date,
     end_date: date,
-) -> dict[str, Any]:
-    """Inbound-to-outbound order event ratio.
+) -> list[dict[str, Any]]:
+    """Inbound-to-outbound order event ratio per day.
 
-    Answers: "What is the ratio between inbound and outbound order events?"
+    Answers: "What is the daily ratio between inbound and outbound order events?"
     A technical inventory-flow metric, not a sales metric.
+    A sudden ratio shift may indicate a supply-chain or fulfilment issue.
     """
-    df = _fetch_events(start_date, end_date)
+    df = _load_and_refine_events(start_date, end_date)
 
     if df.empty:
-        return {
-            "inbound_count": 0,
-            "outbound_count": 0,
-            "ratio_in_to_out": None,
-            "total_order_events": 0,
-        }
+        return []
 
-    inbound = int((df["event_type"] == "inbound_order_created").sum())
-    outbound = int((df["event_type"] == "outbound_order_created").sum())
+    order_df = df[df["event_type"].isin(
+        ["inbound_order_created", "outbound_order_created"]
+    )].copy()
+    if order_df.empty:
+        return []
 
-    ratio = round(inbound / outbound, 4) if outbound > 0 else None
+    order_df["is_inbound"] = order_df["event_type"] == "inbound_order_created"
 
-    return {
-        "inbound_count": inbound,
-        "outbound_count": outbound,
-        "ratio_in_to_out": ratio,
-        "total_order_events": inbound + outbound,
-    }
+    daily = (
+        order_df.groupby("date")
+        .agg(
+            inbound_count=("is_inbound", "sum"),
+            total_events=("event_type", "count"),
+        )
+        .reset_index()
+        .sort_values("date")
+    )
+    daily["outbound_count"] = daily["total_events"] - daily["inbound_count"]
+    daily["ratio_in_to_out"] = (
+        (daily["inbound_count"] / daily["outbound_count"]).round(4)
+    ).where(daily["outbound_count"] > 0, None)
+
+    daily = daily.rename(columns={"total_events": "total_order_events"})
+
+    return daily.to_dict(orient="records")
 
 
 # ---------------------------------------------------------------------------
@@ -269,7 +283,7 @@ def events_per_day(
     Answers: "What is the daily event volume?"
     Core operational metric for system activity monitoring.
     """
-    df = _fetch_events(start_date, end_date)
+    df = _load_and_refine_events(start_date, end_date)
     if df.empty:
         return []
 
@@ -300,7 +314,7 @@ def error_rate_by_type(
     Answers: "Which event types have the highest problem rate?"
     Warning + error events divided by total events per type.
     """
-    df = _fetch_events(start_date, end_date)
+    df = _load_and_refine_events(start_date, end_date)
     if df.empty:
         return []
 
@@ -320,3 +334,45 @@ def error_rate_by_type(
     result = result.sort_values("problem_rate_pct", ascending=False)
 
     return result.to_dict(orient="records")
+
+
+# ---------------------------------------------------------------------------
+# Metric 7 — Daily login failure rate (auth health)
+# ---------------------------------------------------------------------------
+
+
+def auth_failure_rate(
+    start_date: date,
+    end_date: date,
+) -> list[dict[str, Any]]:
+    """Daily login failure rate.
+
+    Calculates: user_login_failed / (user_login_failed + user_login_succeeded)
+    per day.  Loads both event types in a single SQL query, then computes the
+    ratio in Pandas.
+
+    Answers: "What fraction of login attempts fail each day?"
+    This is a security-health metric — a sudden spike may indicate a
+    brute-force attack or a misconfigured SSO integration.
+    """
+    auth_types = ["login_failed", "login_succeeded"]
+    df = _load_and_refine_events(start_date, end_date, event_types=auth_types)
+    if df.empty:
+        return []
+
+    df["is_failure"] = df["event_type"] == "login_failed"
+
+    daily = (
+        df.groupby("date")
+        .agg(
+            total_attempts=("event_type", "count"),
+            failures=("is_failure", "sum"),
+        )
+        .reset_index()
+        .sort_values("date")
+    )
+    daily["failure_rate_pct"] = (
+        (daily["failures"] / daily["total_attempts"] * 100).round(2)
+    )
+
+    return daily.to_dict(orient="records")

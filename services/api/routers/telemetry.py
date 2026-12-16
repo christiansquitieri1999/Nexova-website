@@ -42,6 +42,7 @@ from telemetry.analysis import (
     order_flow_ratio,
     events_per_day,
     error_rate_by_type,
+    auth_failure_rate,
 )
 
 from cache import TTLCache
@@ -347,6 +348,7 @@ def telemetry_report(
         "event_volume_by_office": event_volume_by_office(start, end),
         "warning_event_timeline": warning_event_timeline(start, end),
         "order_flow_ratio": order_flow_ratio(start, end),
+        "auth_failure_rate": auth_failure_rate(start, end),
     }
 
     report = {
