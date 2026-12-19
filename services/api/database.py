@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Iterator
 
 from dotenv import load_dotenv
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import SQLModel, Session, create_engine
 from sqlmodel import select
@@ -41,7 +42,12 @@ engine = (
 
 
 def init_db() -> bool:
-    """Create SQLModel inventory + telemetry tables and report whether initialization ran."""
+    """Create SQLModel inventory + telemetry tables and report whether initialization ran.
+
+    Also creates the ``reporting`` schema and the two reporting tables:
+    ``reporting.weekly_office_program_performance`` and
+    ``reporting.pipeline_runs``.
+    """
     if engine is None:
         return False
     try:
@@ -51,6 +57,51 @@ def init_db() -> bool:
         SQLModel.metadata.create_all(engine)
     except SQLAlchemyError:
         return False
+
+    # Create the reporting schema and business-reporting tables
+    try:
+        with Session(engine) as session:
+            session.execute(text("CREATE SCHEMA IF NOT EXISTS reporting"))
+
+            session.execute(text("""
+                CREATE TABLE IF NOT EXISTS reporting.weekly_office_program_performance (
+                    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+                    office TEXT NOT NULL,
+                    programme_id TEXT NOT NULL,
+                    week_start DATE NOT NULL,
+                    total_material_cost NUMERIC NOT NULL DEFAULT 0,
+                    kits_delivered_count INTEGER NOT NULL DEFAULT 0,
+                    shortage_events_count INTEGER NOT NULL DEFAULT 0,
+                    cost_variance_events_count INTEGER NOT NULL DEFAULT 0,
+                    currency TEXT NOT NULL,
+                    computed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    UNIQUE (office, programme_id, week_start)
+                )
+            """))
+
+            session.execute(text("""
+                CREATE TABLE IF NOT EXISTS reporting.pipeline_runs (
+                    id UUID PRIMARY KEY,
+                    pipeline_name TEXT NOT NULL,
+                    week_start DATE,
+                    triggered_by TEXT NOT NULL DEFAULT 'scheduled',
+                    status TEXT NOT NULL,
+                    started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    ended_at TIMESTAMPTZ,
+                    events_processed INTEGER,
+                    rows_upserted INTEGER,
+                    error_stage TEXT,
+                    error_message TEXT
+                )
+            """))
+
+            session.commit()
+    except SQLAlchemyError:
+        # Non-fatal — reporting tables may already exist or schema may be
+        # created by a migration. The pipeline will report the error when
+        # it tries to use them.
+        pass
+
     return True
 
 

@@ -132,6 +132,7 @@ from profile_service import ProfileService
 from database import init_db, seed_inventory
 from routers.inventory import router as inventory_router
 from routers.telemetry import router as telemetry_router
+from reporting.routers import router as reporting_router
 from schemas import APIErrorResponse, API_ERROR_RESPONSES
 
 HOST = "0.0.0.0"
@@ -213,6 +214,7 @@ app = FastAPI(
 )
 app.include_router(inventory_router)
 app.include_router(telemetry_router)
+app.include_router(reporting_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ALLOWED_ORIGINS,
