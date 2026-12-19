@@ -298,3 +298,48 @@ Test a failed load and rerun, concurrent runs for one week, stale-row
 reconciliation, run-log failure and recovery, and each endpoint's success,
 empty, invalid-input, and unavailable-dependency paths. Verify that neither
 `services/telemetry/analysis.py` nor `GET /telemetry/report` changes.
+
+## 10. Schedule and Run Commands
+
+The pipeline is designed for Nexova's **weekly Monday 02:00 UTC** reporting
+cadence, targeting Laura and Elena's morning BRIEFING. At that time the prior
+ISO week (Monday through Sunday UTC) is complete and all its events should be
+ingested.
+
+### Run command (development / manual trigger)
+
+```bash
+# From the services/api/ directory (where prefect is installed):
+python ../../data/pipelines/pipeline.py
+python ../../data/pipelines/pipeline.py --week-start 2026-07-13
+python ../../data/pipelines/pipeline.py --help
+```
+
+The CLI entry point (`if __name__ == "__main__"` → `main()`) automatically
+creates the `reporting` schema and destination tables if they do not already
+exist (`CREATE SCHEMA IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`), then
+invokes the main Prefect flow.
+
+### Deployed schedule
+
+In production, the Prefect server schedules the flow once per week via a
+`CronSchedule` block:
+
+```python
+from prefect import flow
+from prefect.deployments import Deployment
+from prefect.schedules import CronSchedule
+
+weekly_cron = CronSchedule(cron="0 2 * * 1")  # Monday 02:00 UTC
+deployment = Deployment.build_from_flow(
+    flow=weekly_report_flow,
+    name="weekly-monday-0200",
+    schedule=weekly_cron,
+    work_queue_name="reporting",
+)
+deployment.apply()
+```
+
+Manual runs (via `POST /reporting/pipeline-runs` or the CLI) reuse the same
+idempotency guarantees: they acquire a PostgreSQL advisory lock, recompute
+the target week, and upsert without creating duplicates.
