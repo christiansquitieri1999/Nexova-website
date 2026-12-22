@@ -1,19 +1,28 @@
 """Prefect pipeline: weekly business-performance report for Nexova.
 
 This module contains:
-- The main ``weekly_report_flow`` (Prefect flow) with extract, transform, load tasks.
+- Three subflows (``extract_weekly_events``, ``transform_weekly_performance``,
+  ``load_weekly_performance``) coordinated by the main ``weekly_report_flow``.
+  Each subflow is a standalone ``@flow`` with explicit inputs and outputs.
+- One optional ``@task`` (``record_run``) invoked with ``return_state=True``.
 - Query functions (``get_weekly_performance``, ``get_latest_pipeline_run``) used by
   the reporting API endpoints — these read from the reporting tables and contain
   **no** ETL logic.
 - A ``__main__`` entry point so the pipeline can be run as a script:
   ``uv run python -m data.pipelines.pipeline``
 
+Subflows (reflecting the Weekly Office & Programme Performance KPIs from BRIEFING):
+- ``extract_weekly_events`` — extracts the 4 mandatory event types from telemetry_events
+- ``transform_weekly_performance`` — validates & aggregates into KPI rows
+  (total_material_cost, kits_delivered_count, shortage_events_count, cost_variance_events_count)
+- ``load_weekly_performance`` — idempotent upsert + stale-row reconciliation
+
 Design (per PIPELINE_DESIGN.md):
 - Source: ``telemetry_events`` (read-only)
 - Destination: ``reporting.weekly_office_program_performance``
 - Grain: (office, programme_id, week_start)
 - Idempotency: advisory lock → REPEATABLE READ snapshot → transactional upsert + stale-row reconciliation
-- Resilience: retries on external-service tasks, caching on expensive transforms,
+- Resilience: retries on subflows with external dependencies, caching on expensive transforms,
   non-critical run-recording failure tolerated (``return_state=True``)
 """
 
@@ -139,7 +148,7 @@ def _ensure_reporting_tables() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Prefect Tasks
+# Prefect Tasks (internal — used by subflows for retryable operations)
 # ---------------------------------------------------------------------------
 
 
@@ -150,18 +159,13 @@ def _ensure_reporting_tables() -> None:
     # max extra latency, acceptable for a weekly batch pipeline.
     retry_delay_seconds=30,
 )
-def extract_weekly_events(week_start: date) -> list[dict[str, Any]]:
-    """Extract the four mandatory event types for one ISO week.
+def _query_telemetry_events(week_start: date, week_end: date) -> list[dict[str, Any]]:
+    """Task: query telemetry_events for the four mandatory event types.
 
-    Queries ``telemetry_events`` read-only, returning raw rows within the
-    half-open window ``[week_start, week_start + 7 days)``.
-
-    This task touches an external service (database) so it has retries
-    configured to absorb transient connectivity issues.
+    Extracted into a task so that retries can absorb transient DB connectivity
+    issues without affecting the subflow orchestration.
     """
-    logger = get_run_logger()
     _require_engine()
-    week_end = week_start + timedelta(days=7)
 
     sql = text("""
         SELECT
@@ -194,8 +198,7 @@ def extract_weekly_events(week_start: date) -> list[dict[str, Any]]:
         })
         rows = result.fetchall()
 
-    # Convert to dicts for serialization
-    events = [
+    return [
         {
             "event_id": row.event_id,
             "timestamp": str(row.timestamp),
@@ -208,6 +211,33 @@ def extract_weekly_events(week_start: date) -> list[dict[str, Any]]:
         }
         for row in rows
     ]
+
+
+# ---------------------------------------------------------------------------
+# Prefect Subflows
+# ---------------------------------------------------------------------------
+
+
+@flow(name="extract-weekly-events")
+def extract_weekly_events(week_start: date) -> list[dict[str, Any]]:
+    """Subflow: extract the four mandatory event types for one ISO week.
+
+    Queries ``telemetry_events`` read-only, returning raw rows within the
+    half-open window ``[week_start, week_start + 7 days)``.
+
+    The actual DB query is delegated to a retryable task to absorb transient
+    connectivity issues without affecting subflow orchestration.
+
+    Returns
+    -------
+    list[dict]
+        Raw event rows with keys: event_id, timestamp, event_type, severity,
+        tags, source, session_id, user_id.
+    """
+    logger = get_run_logger()
+    week_end = week_start + timedelta(days=7)
+
+    events = _query_telemetry_events(week_start=week_start, week_end=week_end)
 
     logger.info(
         "Extracted %d events for week starting %s",
@@ -227,33 +257,24 @@ def extract_weekly_events(week_start: date) -> list[dict[str, Any]]:
     # result instead of recomputing. This is safe because the transformation
     # is a pure function of its inputs (events + week_start), and events
     # for a past week are immutable (telemetry_events is append-only).
-        # Prefect calls cache_key_fn(task_ctx, inputs) where inputs is a dict
-        # keyed by parameter name.
-        cache_key_fn=lambda task_ctx, inputs: (
-            f"transform:{inputs['week_start'].isoformat()}"
+    cache_key_fn=lambda task_ctx, inputs: (
+        f"transform:{inputs['week_start'].isoformat()}"
     ),
     cache_expiration=timedelta(hours=1),
 )
-def transform_weekly_performance(
+def _compute_kpi_rows(
     events: list[dict[str, Any]],
     week_start: date,
 ) -> list[dict[str, Any]]:
-    """Validate and aggregate events into KPI rows.
+    """Task: validate events and compute the four KPI rows.
 
-    This task has no external dependencies — it is pure computation.
-    Returns serializable dicts rather than dataclass instances.
-
-    Caching: the result is cached by ``week_start`` for 1 hour. Because
-    ``telemetry_events`` is append-only, events for a completed ISO week
-    never change, so the cached aggregate is correct until the next
-    scheduled run. The 1-hour window prevents unnecessary recomputation
-    during a manual re-run or a retry of a downstream load failure.
+    This is a pure in-memory computation delegated by the
+    ``transform_weekly_performance`` subflow. Caching avoids recomputing
+    the same ISO week within a 1-hour window.
     """
-    logger = get_run_logger()
     rows = compute_weekly_performance(events, week_start)
 
-    # Convert dataclasses to serializable dicts
-    result = [
+    return [
         {
             "office": r.office,
             "programme_id": r.programme_id,
@@ -266,6 +287,33 @@ def transform_weekly_performance(
         }
         for r in rows
     ]
+
+
+@flow(name="transform-weekly-performance")
+def transform_weekly_performance(
+    events: list[dict[str, Any]],
+    week_start: date,
+) -> list[dict[str, Any]]:
+    """Subflow: validate and aggregate events into KPI rows.
+
+    Computes the four KPIs from the BRIEFING:
+    - total_material_cost — Material Cost per Office/Programme
+    - kits_delivered_count — Kits Delivered
+    - shortage_events_count — Shortage Frequency
+    - cost_variance_events_count — Cost Variance Frequency
+
+    This subflow has no external dependencies — it is pure computation.
+    Delegates to a cached task (``_compute_kpi_rows``) that avoids
+    recomputing the same ISO week within a 1-hour window.
+
+    Caching: because ``telemetry_events`` is append-only, events for a
+    completed ISO week never change, so the cached aggregate is correct
+    until the next scheduled run. The 1-hour window prevents unnecessary
+    recomputation during a manual re-run or a retry of a downstream load
+    failure.
+    """
+    logger = get_run_logger()
+    result = _compute_kpi_rows(events=events, week_start=week_start)
 
     logger.info(
         "Transformed %d aggregate rows for week %s",
@@ -283,35 +331,28 @@ def transform_weekly_performance(
     # when the holding connection drops).
     retry_delay_seconds=30,
 )
-def load_weekly_performance(
+def _upsert_weekly_performance(
     rows: list[dict[str, Any]],
     week_start: date,
 ) -> int:
-    """Upsert aggregate rows and reconcile stale entries in one transaction.
+    """Task: upsert aggregate rows and reconcile stale entries in one transaction.
 
-    Uses a PostgreSQL advisory lock to serialise concurrent runs for the same
-    week, then a REPEATABLE READ transaction with a single upsert + stale-row
-    removal. Returns the number of rows committed.
-
-    This task touches an external service (database) so it has retries
-    configured.
+    Extracted into a task so that retries can absorb transient DB issues
+    without affecting the subflow orchestration. Uses a PostgreSQL advisory
+    lock and REPEATABLE READ transaction for idempotency.
     """
-    logger = get_run_logger()
     _require_engine()
 
     from sqlalchemy import create_engine as _sa_create
     from sqlalchemy.pool import NullPool
 
-    # Use a dedicated connection with NullPool to control the advisory lock
     conn_engine = _sa_create(engine.url, poolclass=NullPool, isolation_level="REPEATABLE READ")
     lock_id = hash(f"{PIPELINE_NAME}:{week_start.isoformat()}") % (2**63)
 
     with conn_engine.connect() as conn:
-        # Step 1 — Acquire advisory lock (session-level, released on connection close)
         conn.execute(text("SELECT pg_advisory_lock(:lock_id)"), {"lock_id": lock_id})
 
         try:
-            # Step 2 — Upsert computed rows
             upsert_sql = text("""
                 INSERT INTO reporting.weekly_office_program_performance
                     (office, programme_id, week_start,
@@ -346,7 +387,6 @@ def load_weekly_performance(
                     "currency": row["currency"],
                 })
 
-            # Step 3 — Remove stale rows (present in DB but absent from computed set)
             office_programme_pairs = [(r["office"], r["programme_id"]) for r in rows]
             if office_programme_pairs:
                 placeholders = ", ".join(
@@ -364,7 +404,6 @@ def load_weekly_performance(
                 """)
                 conn.execute(delete_sql, params)
             else:
-                # No computed rows — remove everything for this week
                 conn.execute(
                     text("""
                         DELETE FROM reporting.weekly_office_program_performance
@@ -373,14 +412,12 @@ def load_weekly_performance(
                     {"week_start": week_start},
                 )
 
-            # Step 4 — Commit
             conn.commit()
 
         except Exception:
             conn.rollback()
             raise
         finally:
-            # Release the advisory lock
             try:
                 conn.execute(
                     text("SELECT pg_advisory_unlock(:lock_id)"),
@@ -389,7 +426,24 @@ def load_weekly_performance(
             except Exception:
                 pass
 
-    committed = len(rows)
+    return len(rows)
+
+
+@flow(name="load-weekly-performance")
+def load_weekly_performance(
+    rows: list[dict[str, Any]],
+    week_start: date,
+) -> int:
+    """Subflow: upsert aggregate rows and reconcile stale entries in one transaction.
+
+    Writes to ``reporting.weekly_office_program_performance`` (the destination
+    table from the BRIEFING). Delegates the actual DB write to a retryable
+    task that uses PostgreSQL advisory lock + REPEATABLE READ transaction
+    for idempotent upsert and stale-row reconciliation.
+    """
+    logger = get_run_logger()
+    committed = _upsert_weekly_performance(rows=rows, week_start=week_start)
+
     logger.info(
         "Loaded %d rows for week %s (stale rows reconciled)",
         committed,
@@ -660,7 +714,7 @@ def weekly_report_flow(week_start: date | None = None) -> str:
         # ---- Load ----
         rows_upserted = load_weekly_performance(rows=rows, week_start=resolved_ws)
 
-        # ---- Record run (optional / non-critical) ----
+        # ---- Record run (optional / non-critical subflow task) ----
         # Using return_state=True so a failure here does NOT interrupt
         # the main extract → transform → load execution.
         record_run(
@@ -682,7 +736,7 @@ def weekly_report_flow(week_start: date | None = None) -> str:
     except Exception as exc:
         logger.error("Flow failed for week %s: %s", resolved_ws.isoformat(), exc)
 
-        # Attempt to record failure (non-critical)
+        # Attempt to record failure (non-critical subflow task)
         record_run(
             week_start=resolved_ws,
             status="failed",
