@@ -253,8 +253,8 @@ export default function TelemetryDashboardPage() {
     async (start?: string, end?: string) => {
       dispatch({ kind: "loading" });
       try {
-        const s = start ?? state.startDate || getDefaultStart();
-        const e = end ?? state.endDate || getDefaultEnd();
+        const s = (start ?? state.startDate) || getDefaultStart();
+        const e = (end ?? state.endDate) || getDefaultEnd();
         const params = new URLSearchParams();
         if (s) params.set("start_date", s);
         if (e) params.set("end_date", e);
@@ -441,7 +441,7 @@ export default function TelemetryDashboardPage() {
                         label={r.event_type}
                         value={r.count}
                         max={
-                          state.report.metrics.event_type_composition[0].count
+                          state.report!.metrics.event_type_composition[0].count
                         }
                         color={
                           r.severity_modes.includes("warning")
@@ -542,7 +542,7 @@ export default function TelemetryDashboardPage() {
                           label={r.office}
                           value={r.total_events}
                           max={
-                            state.report.metrics.event_volume_by_office[0]
+                            state.report!.metrics.event_volume_by_office[0]
                               .total_events
                           }
                           color="bg-emerald-500"
